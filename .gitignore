@@ -1,0 +1,30 @@
+# Build output
+build/
+out/
+obj/
+.vs/
+*.o
+*.obj
+*.lib
+*.pdb
+CMakeUserPresets.json
+
+# Compiled runtime and starters (attached to the releases, not part of the repository)
+dist/runtime/*.dll
+dist/runtime/*.exe
+dist/*.exe
+
+# Personal data and results of a local run
+dist/Camera-Presets.ini
+dist/screenshots/
+dist/logs/
+dist/runtime/selftest.*
+*.log
+capture-log.csv
+*.vpxcapture-backup
+
+# Local working notes and packages
+HANDOFF.md
+PROMPT.md
+HOW-TO-CONTINUE.md
+*.zip
