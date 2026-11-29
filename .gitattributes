@@ -1,0 +1,20 @@
+* text=auto eol=lf
+
+# Windows files keep CRLF
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+*.psd1 text eol=crlf
+*.ini  text eol=crlf
+*.csv  text eol=crlf
+
+# Binary files
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.ico  binary
+*.dll  binary
+*.exe  binary
+*.zip  binary
+*.mp4  binary
+*.ogv  binary
