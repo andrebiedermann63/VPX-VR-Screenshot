@@ -40,6 +40,18 @@ The pictures are made for the **[VPX VR Launcher](https://github.com/andrebieder
 - **Independent of your headset settings** – moved the table up or down while playing? Table height and size are pinned for every capture, so the pictures stay the same.
 - **English and German** – settings window in both languages, window size Normal / Large / Double.
 
+## Preview pictures
+
+Each table can have a preview picture and an optional video. Put them next to the `.vpx` file, with the same name:
+
+| File | Format |
+|---|---|
+| `Barracora (Williams 1981) v3.0.1.png` | Portrait 2:3, e.g. 1080 × 1620 (`.png`, `.jpg`, `.jpeg` or `.webp`) |
+| `Barracora (Williams 1981) v3.0.1.ogv` | Optional video, Ogg Theora |
+
+The easiest way to create them is **[VPX VR Screenshot](https://github.com/andrebiedermann63/VPX-VR-Screenshot)**: it loads every table in VPX with a virtual VR headset and saves the picture (or a short `.ogv` video) automatically, always from the same camera, without putting on your headset. Turn on *The pictures are in the tables folder* (Batch tab) and choose *Video (OGV, Ogg Theora)* on the Video tab for the videos.
+[Download the latest version](https://github.com/andrebiedermann63/VPX-VR-Screenshot/releases/latest)
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit, a DirectX 11 graphics card
