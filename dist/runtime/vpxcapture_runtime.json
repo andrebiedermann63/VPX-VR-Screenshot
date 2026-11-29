@@ -1,0 +1,7 @@
+{
+    "file_format_version": "1.0.0",
+    "runtime": {
+        "name": "VPX Capture Runtime (virtual headset)",
+        "library_path": ".\\vpx_xr_capture.dll"
+    }
+}
