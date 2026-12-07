@@ -1,6 +1,13 @@
 // Resources for Setup.exe / Capture.exe: icon, version information, manifest.
 #include <windows.h>
 
+// Version number: passed by the build (-DVPX_VERSION=NN, read from dist/VERSION.txt)
+#ifndef VPX_VERSION
+  #define VPX_VERSION 0
+#endif
+#define L_STR2(x) #x
+#define L_STR(x)  L_STR2(x)
+
 #ifdef LAUNCHER_SETUP
   #define L_ICON  "icons/Setup.ico"
   #define L_DESC  "VPX VR Screenshot - settings window"
@@ -15,8 +22,8 @@
 1 RT_MANIFEST "launcher.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION     19,0,0,0
- PRODUCTVERSION  19,0,0,0
+ FILEVERSION     VPX_VERSION,0,0,0
+ PRODUCTVERSION  VPX_VERSION,0,0,0
  FILEFLAGSMASK   0x3fL
  FILEFLAGS       0x0L
  FILEOS          VOS_NT_WINDOWS32
@@ -29,12 +36,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName",      "Speedygonzales"
       VALUE "FileDescription",  L_DESC
-      VALUE "FileVersion",      "19"
+      VALUE "FileVersion",      L_STR(VPX_VERSION)
       VALUE "InternalName",     L_NAME
       VALUE "LegalCopyright",   "(c) 2026 Andre Biedermann (Speedygonzales), MIT License"
       VALUE "OriginalFilename", L_NAME
       VALUE "ProductName",      "VPX VR Screenshot"
-      VALUE "ProductVersion",   "19"
+      VALUE "ProductVersion",   L_STR(VPX_VERSION)
     END
   END
   BLOCK "VarFileInfo"

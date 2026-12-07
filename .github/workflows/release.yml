@@ -1,0 +1,242 @@
+# Builds and publishes VPX VR Screenshot on GitHub.
+#
+# Release:   push to main that changes dist/VERSION.txt, RELEASE-NOTES.md or this file.
+#            Published only if the first line of RELEASE-NOTES.md is exactly
+#            <!-- VPX-VR-Screenshot NN -->  with NN = the number in dist/VERSION.txt,
+#            and only if the release vNN does not exist yet. Otherwise the run ends quietly.
+# Test run:  Actions -> Release -> Run workflow, "build_only" ticked (default):
+#            builds the zip and offers it as a download (artifact), publishes nothing.
+#
+# Build:     llvm-mingw 20241119 (clang, UCRT, statically linked), the same tool chain as the
+#            releases up to version 19; commands in release/build.sh.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - dist/VERSION.txt
+      - RELEASE-NOTES.md
+      - .github/workflows/release.yml
+  workflow_dispatch:
+    inputs:
+      build_only:
+        description: "Only build (test run): zip as a download, publish nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  APP_NAME: VPX-VR-Screenshot        # zip name, top folder in the zip and release notes marker
+  APP_TITLE: VPX VR Screenshot       # release title
+  LLVM_MINGW: llvm-mingw-20241119-ucrt-x86_64
+  LLVM_MINGW_URL: https://github.com/mstorsjo/llvm-mingw/releases/download/20241119/llvm-mingw-20241119-ucrt-x86_64.zip
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # ---------------------------------------------------------------- gate
+      - name: Read version and check the release gate
+        id: gate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only }}
+        run: |
+          $v = (Get-Content dist/VERSION.txt -TotalCount 1).Trim()
+          if ($v -notmatch '^\d+$') { throw "dist/VERSION.txt must contain a whole number, found '$v'" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version in dist/VERSION.txt: $v"
+
+          if ($env:BUILD_ONLY -eq 'true') {
+            Write-Host "Test run: build only, nothing will be published."
+            "go=true" >> $env:GITHUB_OUTPUT; "publish=false" >> $env:GITHUB_OUTPUT; exit 0
+          }
+
+          gh release view "v$v" --repo "$env:GITHUB_REPOSITORY" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release v$v already exists - nothing to do."
+            "go=false" >> $env:GITHUB_OUTPUT; exit 0
+          }
+
+          $first = ''
+          if (Test-Path RELEASE-NOTES.md) { $first = (Get-Content RELEASE-NOTES.md -TotalCount 1 -Encoding UTF8).Trim().TrimStart([char]0xFEFF) }
+          $expected = "<!-- $env:APP_NAME $v -->"
+          if ($first -ne $expected) {
+            Write-Host "RELEASE-NOTES.md is not released for version $v (first line '$first', expected '$expected') - skipping."
+            "go=false" >> $env:GITHUB_OUTPUT; exit 0
+          }
+          "go=true" >> $env:GITHUB_OUTPUT; "publish=true" >> $env:GITHUB_OUTPUT
+          exit 0
+
+      # ---------------------------------------------------------------- tool chain
+      - name: Cache llvm-mingw
+        if: steps.gate.outputs.go == 'true'
+        id: llvm-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}\llvm-mingw
+          key: ${{ env.LLVM_MINGW }}-v1
+
+      - name: Download llvm-mingw
+        if: steps.gate.outputs.go == 'true' && steps.llvm-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $dir = Join-Path $env:RUNNER_TEMP 'llvm-mingw'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Write-Host "Downloading $env:LLVM_MINGW ..."
+          Invoke-WebRequest $env:LLVM_MINGW_URL -OutFile "$env:RUNNER_TEMP\llvm-mingw.zip"
+          tar -xf "$env:RUNNER_TEMP\llvm-mingw.zip" -C $dir
+          if ($LASTEXITCODE -ne 0) { throw "Could not unpack llvm-mingw" }
+          Remove-Item "$env:RUNNER_TEMP\llvm-mingw.zip"
+          if (-not (Test-Path "$dir\$env:LLVM_MINGW\bin\x86_64-w64-mingw32-clang.exe")) { throw "llvm-mingw is incomplete" }
+
+      # ---------------------------------------------------------------- build
+      - name: Build DLL, SelfTest.exe, Setup.exe and Capture.exe
+        if: steps.gate.outputs.go == 'true'
+        shell: bash
+        run: |
+          export PATH="$(cygpath -u "$RUNNER_TEMP")/llvm-mingw/$LLVM_MINGW/bin:$PATH"
+          bash release/build.sh build
+
+      - name: Check that only Windows system DLLs are needed
+        if: steps.gate.outputs.go == 'true'
+        shell: bash
+        run: |
+          export PATH="$(cygpath -u "$RUNNER_TEMP")/llvm-mingw/$LLVM_MINGW/bin:$PATH"
+          bad=0
+          for f in build/runtime/vpx_xr_capture.dll build/runtime/SelfTest.exe build/Setup.exe build/Capture.exe; do
+            dlls=$(llvm-objdump -p "$f" | sed -n 's/.*DLL Name: //p' | tr -d '\r' | sort -u)
+            echo "$f: $(echo $dlls)"
+            for d in $dlls; do
+              if ! echo "$d" | grep -qiE '^(kernel32|user32|shell32|opengl32|d3d11|dxgi|ole32|api-ms-win-crt-[a-z0-9-]+)\.dll$'; then
+                echo "::error::$f needs $d (not part of Windows)"; bad=1
+              fi
+            done
+          done
+          exit $bad
+
+      - name: Self test (software graphics, warnings only)
+        if: steps.gate.outputs.go == 'true'
+        shell: pwsh
+        run: |
+          # GitHub's Windows machines have no graphics card; the self test then uses the Windows software renderer.
+          # A failure here is reported as a warning: it may be the machine, not the code.
+          $t = Join-Path $env:RUNNER_TEMP 'selftest'
+          New-Item -ItemType Directory -Force $t | Out-Null
+          Copy-Item build\runtime\vpx_xr_capture.dll, build\runtime\SelfTest.exe, dist\runtime\vpxcapture_runtime.json $t
+          Copy-Item dist\runtime\vpxcapture.example.ini "$t\vpxcapture.ini"
+          foreach ($mode in @('', '/ogv')) {
+            $argList = @('/nopause') + @($mode | Where-Object { $_ })
+            $p = Start-Process "$t\SelfTest.exe" -ArgumentList $argList -WorkingDirectory $t -PassThru -NoNewWindow `
+                   -RedirectStandardOutput "$t\out$($mode.Replace('/','_')).txt"
+            if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "::warning::SelfTest $mode did not finish within 3 minutes"; continue }
+            Get-Content "$t\out$($mode.Replace('/','_')).txt" | ForEach-Object { Write-Host "  $_" }
+            if ($p.ExitCode -ne 0) { Write-Host "::warning::SelfTest $mode failed (exit code $($p.ExitCode)) - check it on a PC with a graphics card" }
+            else { Write-Host "SelfTest $mode: OK" }
+          }
+          exit 0
+
+      # ---------------------------------------------------------------- package
+      - name: Pack the release zip
+        if: steps.gate.outputs.go == 'true'
+        id: pack
+        shell: pwsh
+        run: |
+          $v = '${{ steps.gate.outputs.version }}'
+          $stage = Join-Path $PWD "release-build\$env:APP_NAME"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+
+          # Only files of dist that are in the repository (never personal or untracked files)
+          $distFiles = @(git ls-files dist)
+          if ($distFiles.Count -eq 0) { throw "git ls-files dist returned nothing" }
+          $required = @()
+          foreach ($f in $distFiles) {
+            $rel = $f.Substring(5)
+            if ($rel -match '\.example\.') { $rel = $rel -replace '\.example\.', '.' }   # personal settings: example -> real name
+            $dest = Join-Path $stage $rel
+            New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+            Copy-Item $f $dest
+            $required += $rel
+          }
+          # Compiled files, licences, README.txt with the version number
+          Copy-Item build\Setup.exe, build\Capture.exe $stage
+          New-Item -ItemType Directory -Force "$stage\runtime" | Out-Null
+          Copy-Item build\runtime\vpx_xr_capture.dll, build\runtime\SelfTest.exe "$stage\runtime"
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt $stage
+          $readme = (Get-Content release\README.txt -Raw -Encoding UTF8).Replace('{VERSION}', $v)
+          [IO.File]::WriteAllText((Join-Path $stage 'README.txt'), $readme, (New-Object Text.UTF8Encoding($false)))
+          $required += 'Setup.exe', 'Capture.exe', 'runtime/vpx_xr_capture.dll', 'runtime/SelfTest.exe',
+                       'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.txt'
+
+          # Windows line endings for all text files (BOM and encoding stay as they are)
+          $textExt = '.bat', '.ps1', '.psd1', '.ini', '.csv', '.txt', '.md', '.json'
+          Get-ChildItem $stage -Recurse -File | Where-Object { $textExt -contains $_.Extension.ToLower() -or $_.Name -eq 'LICENSE' } | ForEach-Object {
+            $b = [IO.File]::ReadAllBytes($_.FullName)
+            $out = New-Object System.Collections.Generic.List[byte]
+            for ($i = 0; $i -lt $b.Length; $i++) {
+              if ($b[$i] -eq 10 -and ($i -eq 0 -or $b[$i - 1] -ne 13)) { $out.Add(13) }
+              $out.Add($b[$i])
+            }
+            [IO.File]::WriteAllBytes($_.FullName, $out.ToArray())
+          }
+
+          $zipName = "$env:APP_NAME-$v-Windows.zip"
+          $zip = Join-Path $PWD "release-build\$zipName"
+          Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal -Force
+
+          # Check the zip: everything important inside, nothing personal
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead($zip)
+          $names = @($z.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
+          $z.Dispose()
+          $missing = @($required | Where-Object { "$env:APP_NAME/$_" -notin $names })
+          if ($missing) { throw "Missing in the zip: $($missing -join ', ')" }
+          $personal = @($names | Where-Object { $_ -match '\.example\.|Camera-Presets\.ini|/screenshots/|/logs/|\.log$|capture-log\.csv|selftest\.(png|mp4|ogv)$|vpxcapture-backup' })
+          if ($personal) { throw "Must not be in the zip: $($personal -join ', ')" }
+          $names | ForEach-Object { Write-Host "  $_" }
+          Write-Host ("{0}: {1:N1} MB" -f $zipName, ((Get-Item $zip).Length / 1MB))
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "zip_name=$zipName" >> $env:GITHUB_OUTPUT
+
+      # ---------------------------------------------------------------- test run
+      - name: Offer the zip as a download (test run)
+        if: steps.gate.outputs.go == 'true' && steps.gate.outputs.publish != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.pack.outputs.zip_name }}
+          path: ${{ steps.pack.outputs.zip }}
+          retention-days: 14
+
+      # ---------------------------------------------------------------- publish
+      - name: Publish the release
+        if: steps.gate.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.gate.outputs.version }}'
+          # release text = RELEASE-NOTES.md without its first (marker) line
+          $lines = Get-Content RELEASE-NOTES.md -Encoding UTF8
+          ($lines | Select-Object -Skip 1) -join "`n" | Set-Content -Path "$env:RUNNER_TEMP\notes.md" -Encoding UTF8
+          gh release create "v$v" "${{ steps.pack.outputs.zip }}" `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --title "$env:APP_TITLE $v" `
+            --notes-file "$env:RUNNER_TEMP\notes.md" `
+            --target "$env:GITHUB_SHA" `
+            --latest
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          Write-Host "Published v$v"

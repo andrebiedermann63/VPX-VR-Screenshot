@@ -14,6 +14,11 @@ dist/runtime/*.dll
 dist/runtime/*.exe
 dist/*.exe
 
+# Personal settings: in the repository only as *.example.* (the release workflow puts them
+# into the zip under these names)
+dist/Capture-Settings.ini
+dist/runtime/vpxcapture.ini
+
 # Personal data and results of a local run
 dist/Camera-Presets.ini
 dist/screenshots/
@@ -28,3 +33,4 @@ HANDOFF.md
 PROMPT.md
 HOW-TO-CONTINUE.md
 *.zip
+release-build/

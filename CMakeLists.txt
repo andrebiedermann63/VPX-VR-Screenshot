@@ -55,6 +55,10 @@ add_custom_command(TARGET SelfTest POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory ${DIST_DIR}
   COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SelfTest> ${DIST_DIR}/SelfTest.exe)
 
+# Version number for the version information of the starters (single place: dist/VERSION.txt)
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/dist/VERSION.txt VPX_VERSION LIMIT_COUNT 1)
+string(STRIP "${VPX_VERSION}" VPX_VERSION)
+
 # Starters with an icon: Setup.exe (= Setup.bat, no console) and Capture.exe (= Capture.bat)
 foreach(L Setup Capture)
   if(L STREQUAL "Setup")
@@ -64,7 +68,7 @@ foreach(L Setup Capture)
   else()
     add_executable(${L} src/launcher/launcher.c src/launcher/launcher.rc)
   endif()
-  target_compile_definitions(${L} PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+  target_compile_definitions(${L} PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE VPX_VERSION=${VPX_VERSION})
   target_include_directories(${L} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/launcher)
   if(MSVC)
     set_property(TARGET ${L} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
