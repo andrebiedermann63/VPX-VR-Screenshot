@@ -146,7 +146,7 @@ jobs:
             if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "::warning::SelfTest $mode did not finish within 3 minutes"; continue }
             Get-Content "$t\out$($mode.Replace('/','_')).txt" | ForEach-Object { Write-Host "  $_" }
             if ($p.ExitCode -ne 0) { Write-Host "::warning::SelfTest $mode failed (exit code $($p.ExitCode)) - check it on a PC with a graphics card" }
-            else { Write-Host "SelfTest $mode: OK" }
+            else { Write-Host "SelfTest ${mode}: OK" }
           }
           exit 0
 
