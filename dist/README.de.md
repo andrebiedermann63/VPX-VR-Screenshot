@@ -1,6 +1,6 @@
 # VPX VR Screenshot – virtuelles Headset für Visual Pinball X 10.8 / 10.8.1
 
-**Version 19** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
+**Version 22** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
 
 Erstellt automatisch für viele Tische ein Bild aus der VR-Ansicht (Raum, Gehäuse, Spielfeld und Backbox), immer aus derselben Kameraposition, im Hochformat 2:3 (oder 9:16).
 
@@ -60,8 +60,9 @@ Beim ersten Start zeigt Windows SmartScreen eventuell *„Der Computer wurde dur
 - **Oben:** Tisch ins Fenster ziehen oder auswählen. VPX startet im Vorschau-Modus, die Live-Vorschau erscheint rechts (erstes Bild nach etwa 20 s).
 - **Registerkarte Kamera:** Position, Neigung, Sichtfeld, Yaw und Roll. Unten: **Größe dieses Fensters** – Normal (100%), Groß (150%), Doppelt (200%). Das Fenster wird sofort in der neuen Größe neu aufgebaut (gleicher Tab, eine laufende Vorschau läuft weiter); ist der Bildschirm zu klein, wird die größte passende Größe verwendet.
 - **Registerkarte Aufnahme:** Bildformat und Auflösung, Supersampling, Ausrichten, Spielstart mit Tastenfolge und Wartezeiten.
+- **Registerkarte VPX:** die VPX-Programme (Varianten A-D), die Tischliste und der Filter nach Variante (siehe *Mehrere VPX-Versionen*).
 - **Registerkarte Batch:**
-  - Pfade zu VPX, Tischordner und Bildordner, dazu Filter, Timeout und das Löschen verwaister Bilder.
+  - Tischordner und Bildordner, dazu Filter, Timeout und das Löschen verwaister Bilder.
   - Auswahl der **Sprache** (Deutsch/English).
   - Knopf **„Alle Tische aufnehmen“** startet die Aufnahme aller Tische.
 - **Schließen:** VPX wird beendet, und deine VPX-Einstellungen werden wiederhergestellt.
@@ -120,16 +121,26 @@ Einrichtung, Tab **Video**, *Aufnahme* = `Video (MP4)`: Der Batch nimmt dann pro
 Das Tool funktioniert auch mit VPX **10.8** (`VPinballX_GL64.exe`). VPX 10.8 spricht OpenVR (SteamVR); ohne SteamVR läuft das über **OpenComposite**, das alles an OpenXR weitergibt, also an die virtuelle Brille.
 
 1. OpenComposite muss im VPX-Ordner eingerichtet sein (so wie für deine echte Brille, z. B. mit PimaxOpenXR). `initUsingVulkan` in `opencomposite.ini` aus lassen (Standard).
-2. Registerkarte Batch: **VPX-Version** = `10.8 (GL, OpenComposite)`. Die Startoptionen wechseln automatisch auf `-minimized -play`.
+2. Registerkarte VPX: **Art** = `10.8 (GL, OpenComposite)`. Die Startoptionen wechseln automatisch auf `-minimized -play`.
 3. Tasten gehen bei 10.8 als echte Tastendrücke an VPX (DirectInput). Das VPX-Fenster muss den Fokus behalten, also während der Aufnahme den PC nicht benutzen.
 
-**Startoptionen** (Registerkarte Batch): werden vor dem Tischpfad an VPX übergeben, `-play` wird ergänzt, falls es fehlt. Standard 10.8.1: `-play`, 10.8: `-minimized -play` (10.8 bleibt mit `-play` allein im Editor).
+**Startoptionen** (Registerkarte VPX): werden vor dem Tischpfad an VPX übergeben, `-play` wird ergänzt, falls es fehlt. Standard 10.8.1: `-play`, 10.8: `-minimized -play` (10.8 bleibt mit `-play` allein im Editor).
 
 **Hilfsprogramme:** Manche Tische starten Programme wie PinUP Player/Display oder den B2S-Server, die nach VPX manchmal offen bleiben. Nach jedem Tisch wartet der Batch bis zu 3 s und beendet die, die dann noch laufen (Registerkarte Batch, *Nach jedem Tisch beenden*; Standard `B2SBackglassServerEXE, PinUpDisplay, PinUpPlayer`). Programme, die schon vor dem Batch liefen (z. B. ein Frontend), bleiben in Ruhe; alle anderen werden zusätzlich vor dem nächsten Tisch und 5 s nach dem letzten Tisch beendet (manche Tische starten PinUP erst, nachdem VPX zu ist). Namen gelten als Anfang: `PinUpDisplay` erfasst auch `PinUpDisplayX.exe` und `PinUpDisplayX2.exe`, `PinUpPlayer` auch `PinUpPlayer160y.exe`. Das Tool nicht als Administrator starten: Ein VPX mit Administratorrechten ignoriert die virtuelle Brille (OpenComposite meldet dann `XR_ERROR_FORM_FACTOR_UNAVAILABLE`); der Batch startet dann gar nicht erst. Lässt sich ein Programm nicht beenden (läuft als Administrator), steht das in `capture-batch.log`: dann bei diesem Programm "Als Administrator ausführen" entfernen. Das steht auch in `capture-batch.log`. Reste eines abgebrochenen früheren Laufs werden beim Start des Batches einmal beendet (PinUP-Programme bleiben in Ruhe, solange PinUP Popper / `PinUpMenu` läuft).
 
 **Skriptfehler:** Zeigt ein Tisch einen Skriptfehler (`Script Runtime Error`, eine `VBScript`-Meldung), wird er nach 10 s übersprungen, statt bis zum Timeout zu warten. In `capture-log.csv` steht dann `script-error`. Einstellung `[Optionen] ErrorDialogWait = 10` (Sekunden, 0 = aus).
 
 **Sicherheitsnetz:** Der Batch beobachtet die Fenster des gestarteten VPX-Prozesses. Ist das Tischfenster (`Visual Pinball Player`) 3 s verschwunden, VPX läuft aber noch (zurück im Editor), wird VPX geschlossen (nach 8 s hart beendet). Ein hängendes VPX blockiert so nie den nächsten Tisch. Alles steht in `capture-batch.log` (Startoptionen, Wechsel der Fenstertitel, ob VPX sich selbst beendet hat oder geschlossen wurde); `vpxcapture-runtime.log` protokolliert außerdem, welches Fenster den Fokus hatte.
+
+## Mehrere VPX-Versionen (Varianten A-D)
+
+Brauchen manche Tische ein anderes VPX-Programm (z. B. 10.8 GL für die meisten, 10.9 für einige), startet das Tool für jeden Tisch das richtige. Es funktioniert eigenständig, ohne den VPX VR Launcher.
+
+1. Setup, Tab **VPX**: bis zu vier Programme **A-D** eintragen. Für jedes: einen Namen (nur für die Logs), die **Art** (`10.8 (GL, OpenComposite)`, `10.8.1 (BGFX)` oder `10.9 (BGFX, ungetestet)`), das Programm, die Startoptionen und die **Einstellungsdatei** dieses VPX. Bleibt die Einstellungsdatei leer, wird sie automatisch gesucht (`%APPDATA%\VPinballX\<Version>\VPinballX.ini`, dann der Programmordner); die Zeile darunter zeigt, welche Datei verwendet wird, grün, wenn alles passt.
+2. **Tischliste:** eine CSV-Datei mit den Spalten `Filename` und `VPX` (A-D), Trennzeichen `;`, z. B. die `tables.csv` des VPX VR Launchers. Sie wird nur gelesen, nie geändert. Tische mit leerem Feld `VPX` und Tische, die nicht in der Liste stehen, nutzen **A**. Ohne Tischliste nutzen alle Tische A, genau wie bisher.
+3. **Nur Tische der Variante:** nimmt nur die Tische einer Variante auf, z. B. nach dem Einrichten eines neuen VPX zusammen mit *Vorhandene Bilder neu erstellen*. Kommandozeile: `Capture.exe -Variant C`.
+
+Ein Tisch wird **nie mit einem anderen Programm** aufgenommen als dem seiner Variante. Hat seine Variante kein Programm, fehlt das Programm oder seine Einstellungsdatei, oder ist der Buchstabe unbekannt, wird der Tisch übersprungen; am Ende des Batches stehen diese Tische mit Grund (auch in `capture-batch.log`, Status `skipped-variant` in `capture-log.csv`). `capture-batch.log` zeigt für jeden Tisch Variante, Art und Programm. Die VR-Tischhöhe und -größe (siehe oben) gelten je VPX-Art.
 
 ## Schritt 2: alle Tische aufnehmen
 

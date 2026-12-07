@@ -1,6 +1,6 @@
 # VPX VR Screenshot
 
-**Version 19** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
+**Version 22** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
 
 Automatically creates one picture per Visual Pinball X table, as it looks in VR: room, cabinet, playfield and backglass. Every picture is taken from the same camera position, in portrait format (2:3 or 9:16). A real VR headset is **not** needed.
 
@@ -26,7 +26,7 @@ Your normal VR setup is left alone. The virtual headset is only active for the V
 1. Unzip the folder anywhere, e.g. `C:\VPX-VR-Screenshot`.
 2. Double-click **`Setup.exe`**. On the first start Windows SmartScreen may show *“Windows protected your PC”*, because the exe is new and not signed: click **More info → Run anyway**.
 3. Work through the tab **Getting started**:
-   1. **Set the VPX program:** select `VPinballX_BGFX64.exe` (10.8.1) or `VPinballX_GL64.exe` (10.8, see below).
+   1. **Set the VPX program:** on the tab **VPX**, variant A: select `VPinballX_BGFX64.exe` (10.8.1) or `VPinballX_GL64.exe` (10.8, see below) and its type. Several VPX versions: see *Several VPX versions* below.
    2. **Run the self test:** a few seconds; it must report success.
    3. **Choose the folders:** your tables folder and a separate pictures folder.
    4. **Adjust the camera:** drop a table into the window, wait about 20 s for the preview, then fine-tune on the **Camera** tab.
@@ -45,7 +45,9 @@ Each step shows a green check mark when it is done. All changes are saved immedi
 | **Getting started** | The 5 steps above, with status. |
 | **Camera** | Position and view of the camera (see below). |
 | **Capture** | Picture size and format, supersampling, timing, the key sequence that starts a game. |
-| **Batch** | Paths, file name filter, timeout, deleting old pictures, language, *Capture all tables*. |
+| **Video** | Picture or video, length, camera swing, size, bitrate. |
+| **VPX** | VPX programs (variants A-D), table list, *Only tables of variant* (see *Several VPX versions*). |
+| **Batch** | Tables and pictures folders, file name filter, timeout, deleting old pictures, language, *Capture all tables*. |
 
 ### Aligning the table
 
@@ -124,16 +126,26 @@ Setup, tab **Video**, *Capture* = `Video (MP4)`: the batch then records a short 
 The tool also works with VPX **10.8** (`VPinballX_GL64.exe`). VPX 10.8 speaks OpenVR (SteamVR); without SteamVR this runs through **OpenComposite**, which passes everything on to OpenXR, and so to the virtual headset.
 
 1. OpenComposite must be installed in the VPX folder (the same setup you use with your real headset, e.g. via PimaxOpenXR). Leave `initUsingVulkan` off in `opencomposite.ini` (default).
-2. Batch tab: **VPX version** = `10.8 (GL, OpenComposite)`. The start options switch to `-minimized -play` automatically.
+2. Tab VPX: **type** = `10.8 (GL, OpenComposite)`. The start options switch to `-minimized -play` automatically.
 3. Keys go to VPX 10.8 as real key presses (it reads the keyboard with DirectInput). The VPX window must keep the focus, so do not use the PC while capturing.
 
-**Start options** (Batch tab): passed to VPX before the table path, `-play` is added if missing. Default 10.8.1: `-play`, 10.8: `-minimized -play` (10.8 stays in its editor with `-play` alone).
+**Start options** (tab VPX): passed to VPX before the table path, `-play` is added if missing. Default 10.8.1: `-play`, 10.8: `-minimized -play` (10.8 stays in its editor with `-play` alone).
 
 **Helper programs:** some tables start programs such as PinUP Player/Display or the B2S server, which sometimes stay open after VPX. After each table the batch waits up to 3 s and then ends the ones still running (Batch tab, *Close after each table*; default `B2SBackglassServerEXE, PinUpDisplay, PinUpPlayer`). Programs that were already running when the batch started (e.g. a frontend) are left alone; everything else is also ended before the next table and once more 5 s after the last one (some tables start PinUP only after VPX has closed). Names match as prefixes: `PinUpDisplay` also covers `PinUpDisplayX.exe` and `PinUpDisplayX2.exe`, `PinUpPlayer` also `PinUpPlayer160y.exe`. Do not start the tool as administrator: an elevated VPX ignores the virtual headset (OpenComposite then reports `XR_ERROR_FORM_FACTOR_UNAVAILABLE`); the batch refuses to run elevated. If a program cannot be ended (it runs as administrator), `capture-batch.log` says so: then remove "Run as administrator" from that program. This is logged in `capture-batch.log`. Leftovers of an interrupted earlier run are ended once when the batch starts (PinUP programs are left alone while PinUP Popper / `PinUpMenu` is running).
 
 **Script errors:** if a table shows a script error dialog (`Script Runtime Error`, a `VBScript` message box), the table is skipped after 10 s instead of waiting for the timeout. It is marked `script-error` in `capture-log.csv`. Setting `[Optionen] ErrorDialogWait = 10` (seconds, 0 = off).
 
 **Safety net:** the batch watches the windows of the VPX process it started. If the table window (`Visual Pinball Player`) has disappeared for 3 s but VPX is still running (back in the editor), VPX is closed (after 8 s forcibly), so one table can never block the next. Everything is logged in `capture-batch.log` (start options, window title changes, whether VPX ended by itself or was closed); `vpxcapture-runtime.log` also logs which window had the focus.
+
+## Several VPX versions (variants A-D)
+
+If some tables need another VPX program (e.g. 10.8 GL for most tables, 10.9 for a few), the tool can start the right one for every table. It works on its own, without the VPX VR Launcher.
+
+1. Setup, tab **VPX**: fill in up to four programs **A-D**. For each: a name (only for the logs), the **type** (`10.8 (GL, OpenComposite)`, `10.8.1 (BGFX)` or `10.9 (BGFX, untested)`), the program, the start options and the **settings file** of this VPX. Leave the settings file empty and it is found automatically (`%APPDATA%\VPinballX\<version>\VPinballX.ini`, then the program folder); the line below shows which file is used, in green when everything is fine.
+2. **Table list:** a CSV file with the columns `Filename` and `VPX` (A-D), separated by `;`, e.g. the `tables.csv` of the VPX VR Launcher. It is only read, never changed. Tables with an empty `VPX` field, and tables that are not in the list, use **A**. Without a table list all tables use A, exactly as before.
+3. **Only tables of variant:** captures only the tables of one variant, e.g. after setting up a new VPX together with *Recreate existing pictures*. Command line: `Capture.exe -Variant C`.
+
+A table is **never captured with another program** than the one of its variant. If its variant has no program, the program or its settings file does not exist, or the letter is unknown, the table is skipped; the end of the batch lists these tables with the reason (also in `capture-batch.log`, status `skipped-variant` in `capture-log.csv`). `capture-batch.log` shows for every table which variant, type and program were used. The VR table height and size (see above) are kept per VPX type.
 
 ---
 

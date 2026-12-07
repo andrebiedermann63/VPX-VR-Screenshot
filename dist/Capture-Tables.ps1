@@ -14,10 +14,12 @@
 .EXAMPLE
   # Adjust the camera: one table, VPX stays open, the picture is refreshed every 2 s
   .\Capture-Tables.ps1 -VpxExe "...\VPinballX_BGFX64.exe" -Table "C:\...\Tables\Fire (Williams 1987).vpx" -Tune
+.EXAMPLE
+  .\Capture-Tables.ps1 -Variant C -Force      # only the tables of VPX variant C, new pictures
 #>
 [CmdletBinding()]
 param(
-    [string]$VpxExe,
+    [string]$VpxExe,         # VPX program of variant A (overrides the settings)
     [string]$TablesDir,
     [string]$Table,
     [string]$OutDir,
@@ -31,12 +33,14 @@ param(
     [switch]$Force,
     [switch]$KeepOrphans,
     [switch]$PicturesInTablesFolder,
-    [string]$VpxVersion,     # '10.8.1' (BGFX, default) or '10.8' (GL, through OpenComposite)
-    [string]$VpxArguments,   # start options before the table path, e.g. '-minimized -play'
+    [string]$VpxVersion,     # variant A: '10.8.1' (BGFX, default), '10.8' (GL, OpenComposite) or '10.9'
+    [string]$VpxArguments,   # variant A: start options before the table path, e.g. '-minimized -play'
     [string]$Mode,           # 'picture' (PNG, default) or 'video' (MP4/OGV, camera swing)
     [switch]$Tune,
     [switch]$AddBackglass,
-    [switch]$UseCaptureIni   # own VPX ini through -Ini (crashes some 10.8.1 builds, therefore off by default)
+    [switch]$UseCaptureIni,  # own VPX ini through -Ini (crashes some 10.8.1 builds, therefore off by default)
+    [string]$TablesCsv,      # table list with the column VPX (variant A-D per table), e.g. the launcher's tables.csv
+    [string]$Variant         # only tables of this VPX variant (A, B, C or D)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -80,7 +84,8 @@ public static class VpxCfgIni {
     }
     return $null
 }
-if (-not $VpxExe) { $VpxExe = CfgValue 'VpxExe' }
+# VPX variants A-D and the table list (shared with Setup.ps1)
+. (Join-Path $ScriptDir 'VpxVariants.ps1')
 if (-not $TablesDir -and -not $Table) { $TablesDir = CfgValue 'TablesDir' }
 if ($PSBoundParameters.ContainsKey('OutDir') -eq $false -and (CfgValue 'OutDir')) { $OutDir = CfgValue 'OutDir' }
 if (-not $PSBoundParameters.ContainsKey('Filter') -and (CfgValue 'Filter')) { $Filter = CfgValue 'Filter' }
@@ -99,16 +104,32 @@ if ($Timeout -le 0) { $Timeout = if (CfgValue 'Timeout') { [int](CfgValue 'Timeo
 $deleteOrphans = (-not $KeepOrphans) -and ((CfgValue 'DeleteOrphans') -ne '0')
 if (-not $OutDir) { $OutDir = Join-Path $ScriptDir 'screenshots' }
 if (-not $PicturesInTablesFolder -and (CfgValue 'PicturesInTablesFolder') -eq '1') { $PicturesInTablesFolder = $true }
-if (-not $VpxVersion) { $VpxVersion = CfgValue 'VpxVersion' }
-if ($VpxVersion -ne '10.8') { $VpxVersion = '10.8.1' }
 if (-not $Mode) { $Mode = CfgValue 'CaptureMode' }
 if ($Mode -ne 'video' -or $Tune) { $Mode = 'picture' }   # the live preview always makes pictures
 $videoFormat = if ((CfgValue 'VideoFormat') -eq 'ogv') { 'ogv' } else { 'mp4' }   # ogv = Ogg Theora (e.g. for Godot)
 $ext = if ($Mode -eq 'video') { '.' + $videoFormat } else { '.png' }
 $env:VPXCAPTURE_MODE = $Mode
 if ($Mode -eq 'video') { $Timeout += 60 }   # recording + encoding take longer
-if (-not $PSBoundParameters.ContainsKey('VpxArguments')) { $VpxArguments = CfgValue 'VpxArguments' }
-if (-not $VpxArguments) { $VpxArguments = if ($VpxVersion -eq '10.8') { '-minimized -play' } else { '-play' } }
+# VPX variants A-D. -VpxExe / -VpxVersion / -VpxArguments on the command line change variant A.
+$cliArgs = if ($PSBoundParameters.ContainsKey('VpxArguments')) { $VpxArguments } else { $null }
+$script:variants = Get-VpxVariants {
+    param($k)
+    if ($k -eq 'VpxExe' -and $VpxExe) { return $VpxExe }
+    if ($k -eq 'VpxVersion' -and $VpxVersion) { return $VpxVersion }
+    if ($k -eq 'VpxArguments' -and $cliArgs) { return $cliArgs }
+    return (CfgValue $k)
+}
+# Table list: which table uses which variant (only read, never written)
+if (-not $TablesCsv) { $TablesCsv = CfgValue 'TablesCsv' }
+$script:csv = $null
+if ($TablesCsv) {
+    if (-not (Test-Path -LiteralPath $TablesCsv -PathType Leaf)) { throw "Table list (CSV) not found: $TablesCsv  (Setup, tab VPX: choose the file or empty the field)" }
+    $script:csv = Read-TablesCsv $TablesCsv
+}
+if (-not $PSBoundParameters.ContainsKey('Variant')) { $Variant = CfgValue 'VariantFilter' }
+$Variant = ([string]$Variant).Trim().ToUpperInvariant()
+if ($Variant -and $VpxVariantLetters -notcontains $Variant) { throw "Unknown variant filter '$Variant' (use A, B, C or D)." }
+if ($Table) { $Variant = '' }   # one table (preview / -Table): never filtered
 # Pictures next to the tables: logs go to <tool>\logs, orphan deletion is disabled (the tables folder may hold other PNGs)
 if ($PicturesInTablesFolder) { $LogDir = Join-Path $ScriptDir 'logs'; $deleteOrphans = $false } else { $LogDir = $OutDir }
 # An elevated PowerShell ignores XR_RUNTIME_JSON (OpenXR loader security rule): VPX would talk to the real
@@ -120,7 +141,7 @@ if ($isAdmin) {
     Write-Host 'Please start Setup.exe / Capture.exe normally (not "Run as administrator").' -ForegroundColor Red
     throw 'Started as administrator.'
 }
-if (-not $VpxExe) { throw "No VPX program set: enter VpxExe in $settingsFile (or use Setup.exe) or pass -VpxExe." }
+if (-not @($script:variants.Values | Where-Object { $_.Exe }).Count) { throw "No VPX program set: choose it in Setup.exe (tab VPX) or pass -VpxExe." }
 
 function Write-Info($msg) { Write-Host $msg -ForegroundColor Cyan }
 $verFile = Join-Path $ScriptDir 'VERSION.txt'
@@ -184,8 +205,12 @@ function Show-Diagnostics($proc, $stopwatch) {
     } else {
         Write-Host "  No runtime log: VPX never loaded the virtual headset." -ForegroundColor Yellow
     }
-    $vpxLogs = @((Join-Path (Split-Path $VpxExe) 'vpinball.log'))
-    if ($env:APPDATA) { $vpxLogs += (Join-Path $env:APPDATA 'VPinballX\10.8\vpinball.log') }
+    $vpxLogs = @()
+    if ($script:cur) {
+        $vpxLogs += (Join-Path (Split-Path -Parent $script:cur.Exe) 'vpinball.log')
+        if ($script:cur.Ini) { $vpxLogs += (Join-Path (Split-Path -Parent $script:cur.Ini) 'vpinball.log') }
+    }
+    $vpxLogs = @($vpxLogs | Select-Object -Unique)
     foreach ($l in $vpxLogs) {
         if (Test-Path -LiteralPath $l) {
             Write-Host "  Last lines of $l :" -ForegroundColor Yellow
@@ -197,8 +222,6 @@ function Show-Diagnostics($proc, $stopwatch) {
 # ---------------------------------------------------------------------------------------------
 # Checks
 # ---------------------------------------------------------------------------------------------
-if (-not (Test-Path -LiteralPath $VpxExe)) { throw "VPX not found: $VpxExe" }
-$VpxExe = (Resolve-Path -LiteralPath $VpxExe).Path
 $runtimeJson = Join-Path $RuntimeDir 'vpxcapture_runtime.json'
 $runtimeDll = Join-Path $RuntimeDir 'vpx_xr_capture.dll'
 $runtimeIni = Join-Path $RuntimeDir 'vpxcapture.ini'
@@ -215,14 +238,38 @@ if ($Table) {
 if ($Tune -and $tables.Count -ne 1) { throw 'Tune mode needs exactly one table (-Table).' }
 if ($tables.Count -eq 0) { throw 'No .vpx files found.' }
 
+# Variant of every table (table list, column VPX; empty or not in the list = A), filter, order A-D
+$jobs = @()
+foreach ($t in $tables) {
+    $rv = Resolve-TableVariant $script:csv $t.Name
+    $jobs += [pscustomobject]@{ Table = $t; Letter = $rv.Letter; Raw = $rv.Raw; NotInList = $rv.NotInList }
+}
+if ($Variant) {
+    $before = $jobs.Count
+    $jobs = @($jobs | Where-Object { $_.Letter -eq $Variant })
+    Write-Info ("Only VPX variant {0}: {1} of {2} tables" -f $Variant, $jobs.Count, $before)
+    if ($jobs.Count -eq 0) { Write-Host "No tables with VPX variant $Variant." -ForegroundColor Yellow; return }
+}
+$letterOrder = @{ 'A' = 0; 'B' = 1; 'C' = 2; 'D' = 3 }
+$jobs = @($jobs | Sort-Object @{ Expression = { if ($letterOrder.ContainsKey($_.Letter)) { $letterOrder[$_.Letter] } else { 9 } } }, @{ Expression = { $_.Table.FullName } })
+$usedLetters = @($jobs | Where-Object { $_.Letter } | ForEach-Object { $_.Letter } | Select-Object -Unique)
+$notInList = @($jobs | Where-Object { $_.NotInList }).Count
+foreach ($l in $usedLetters) {
+    $v = $script:variants[$l]
+    if (-not $v.Problem -and (Test-VpxKindUntested $v.Kind)) {
+        Write-Host ("Variant {0} uses VPX {1}: not tested with this tool yet, please check the results." -f (Get-VariantName $v), $v.Kind) -ForegroundColor Yellow
+    }
+}
+
 # ---------------------------------------------------------------------------------------------
 # Capture ini for VPX: copy of the normal settings + forced VR / camera related values
 # ---------------------------------------------------------------------------------------------
 if ($UseCaptureIni) {
     if (-not (Test-Path -LiteralPath $CaptureIni)) {
         if (-not $BaseIni) {
-            $candidates = @(Join-Path (Split-Path $VpxExe) 'VPinballX.ini')
-            if ($env:APPDATA) { $candidates += (Join-Path $env:APPDATA 'VPinballX\10.8\VPinballX.ini') }
+            $candidates = @()
+            if ($script:variants['A'].Ini) { $candidates += $script:variants['A'].Ini }
+            if ($script:variants['A'].Exe) { $candidates += (Join-Path (Split-Path -Parent $script:variants['A'].Exe) 'VPinballX.ini') }
             $BaseIni = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
         }
         if ($BaseIni) {
@@ -260,10 +307,32 @@ if ($UseCaptureIni) {
 # The automatic 'Align VR view' changes the stored VR table position when VPX exits normally
 # (e.g. closing VPX in tune mode): back up the VPX settings and restore them afterwards.
 $userIniBackups = @()
-$iniCandidates = @(Join-Path (Split-Path $VpxExe) 'VPinballX.ini')
-if ($env:APPDATA) {
-    $iniCandidates += (Join-Path $env:APPDATA 'VPinballX\10.8\VPinballX.ini')  # VPX 10.8.1
-    $iniCandidates += (Join-Path $env:APPDATA 'VPinballX\VPinballX.ini')       # VPX 10.8
+# All settings files of the variants used in this run (and the program folders, if VPX keeps its settings there)
+$iniCandidates = @()
+foreach ($l in $usedLetters) {
+    $v = $script:variants[$l]
+    if ($v.Problem) { continue }
+    $iniCandidates += $v.Ini
+    $iniCandidates += (Join-Path (Split-Path -Parent $v.Exe) 'VPinballX.ini')
+}
+$seenIni = @{}
+$iniCandidates = @($iniCandidates | Where-Object { $_ } | Where-Object {
+    $key = $_.ToLowerInvariant()
+    if ($seenIni.ContainsKey($key)) { $false } else { $seenIni[$key] = $true; $true }
+})
+# Backups left over from an interrupted run of a variant that is not used now: restore them too
+foreach ($l in $VpxVariantLetters) {
+    $v = $script:variants[$l]
+    if (-not $v.Exe) { continue }
+    foreach ($ini in @($v.Ini, (Join-Path (Split-Path -Parent $v.Exe) 'VPinballX.ini'))) {
+        if (-not $ini -or $seenIni.ContainsKey($ini.ToLowerInvariant())) { continue }
+        $bak = $ini + '.vpxcapture-backup'
+        if (Test-Path -LiteralPath $bak) {
+            Write-Info "Restoring VPX settings left over from an interrupted run: $ini"
+            Copy-Item -LiteralPath $bak -Destination $ini -Force
+            Remove-Item -LiteralPath $bak -Force
+        }
+    }
 }
 foreach ($ini in $iniCandidates) {
     if (Test-Path -LiteralPath $ini) {
@@ -284,47 +353,41 @@ foreach ($ini in $iniCandidates) {
 # Reference: [VRReference_<version>] in Capture-Settings.ini; taken from VPX on the first run or with
 # the Setup button. Option [Optionen] FixVrTable = 1 (default) / 0.
 # ---------------------------------------------------------------------------------------------
-# Keys and VPX defaults (used when a key is not in the VPX settings yet), from the VPX sources
-$vrRefDefaults = if ($VpxVersion -eq '10.8') {
-    [ordered]@{ 'PlayerVR.TableZ' = '80'; 'PlayerVR.Slope' = '6.5'; 'PlayerVR.ScaleToFixedWidth' = '0'; 'PlayerVR.ScaleAbsolute' = '55'; 'PlayerVR.ScaleRelative' = '1' }
-} else {
-    [ordered]@{ 'PlayerVR.TableZ' = '0'; 'Player.LockbarWidth' = '70'; 'Player.LockbarHeight' = '85' }
-}
-$vrRefKeys = @($vrRefDefaults.Keys)
+# Done once per variant, before its first table: reference keys of its VPX type (VpxVariants.ps1),
+# section [VRReference_<type>] in Capture-Settings.ini, written only into that variant's settings file.
 $fixVr = (CfgValue 'FixVrTable') -ne '0'
-if ($fixVr -and -not $UseCaptureIni -and $userIniBackups.Count -gt 0 -and ('VpxCfgIni' -as [type])) {
-    $refSection = "VRReference_$VpxVersion"
-    # The settings file VPX of this version uses (first existing)
-    $primaryOrder = if ($VpxVersion -eq '10.8') { @(2, 0, 1) } else { @(1, 0, 2) }
-    $primary = $null
-    foreach ($i in $primaryOrder) { if ($i -lt $iniCandidates.Count -and (Test-Path -LiteralPath $iniCandidates[$i])) { $primary = $iniCandidates[$i]; break } }
+$script:vrRefDone = @{}
+function Set-VrReference($v) {
+    if (-not $fixVr -or $UseCaptureIni -or -not ('VpxCfgIni' -as [type])) { return }
+    if ($script:vrRefDone.ContainsKey($v.Letter)) { return }
+    $script:vrRefDone[$v.Letter] = $true
+    if (@($userIniBackups | Where-Object { $_.Ini -ieq $v.Ini }).Count -eq 0) { return }   # only files restored afterwards
+    $defaults = Get-VrRefDefaults $v.Kind
+    $refSection = Get-VrRefSection $v.Kind
+    $neutral = Test-VrRefNeutral $v.Kind
+    # Keys missing in the reference (first run, or new keys of a newer version): VPX defaults for neutral types
+    # (independent of the real headset), otherwise taken from the VPX settings now
     $ref = [ordered]@{}
-    foreach ($k in $vrRefKeys) {
-        $v = [VpxCfgIni]::Get($refSection, $k, $settingsFile)
-        if ($v -ne '') { $ref[$k] = $v }
-    }
-    if ($ref.Count -eq 0 -and $primary) {
-        foreach ($k in $vrRefKeys) {
+    $taken = @()
+    foreach ($k in $defaults.Keys) {
+        $x = [VpxCfgIni]::Get($refSection, $k, $settingsFile)
+        if ($x -eq '') {
             $sec, $key = $k.Split('.', 2)
-            $v = [VpxCfgIni]::Get($sec, $key, $primary)
-            if ($v -eq '') { $v = $vrRefDefaults[$k] }
-            $ref[$k] = $v
-            [VpxCfgIni]::Set($refSection, $k, $v, $settingsFile)
+            $x = if ($neutral) { '' } else { [VpxCfgIni]::Get($sec, $key, $v.Ini) }
+            if ($x -eq '') { $x = $defaults[$k] }
+            [VpxCfgIni]::Set($refSection, $k, $x, $settingsFile)
+            $taken += $k
         }
-        if ($ref.Count -gt 0) { Write-Info ("VR table height/size reference taken from {0}" -f $primary) }
+        $ref[$k] = $x
     }
-    if ($ref.Count -gt 0) {
-        foreach ($b in $userIniBackups) {
-            foreach ($k in $ref.Keys) {
-                $sec, $key = $k.Split('.', 2)
-                $cur = [VpxCfgIni]::Get($sec, $key, $b.Ini)
-                if ($cur -ne '' -or ($b.Ini -eq $primary)) { [VpxCfgIni]::Set($sec, $key, $ref[$k], $b.Ini) }  # other files only if they use the key
-            }
-        }
-        $refText = ($ref.Keys | ForEach-Object { '{0}={1}' -f $_, $ref[$_] }) -join ', '
-        Write-Info "VR table height/size fixed for the capture: $refText"
-        $script:vrRefText = $refText
+    if ($taken.Count -gt 0) { Write-Info ("VR reference for VPX {0} {1}: {2}" -f $v.Kind, $(if ($neutral) { 'set to the VPX defaults' } else { 'taken from ' + $v.Ini }), ($taken -join ', ')) }
+    foreach ($k in $ref.Keys) {
+        $sec, $key = $k.Split('.', 2)
+        [VpxCfgIni]::Set($sec, $key, $ref[$k], $v.Ini)
     }
+    $refText = ($ref.Keys | ForEach-Object { '{0}={1}' -f $_, $ref[$_] }) -join ', '
+    Write-Info ("VR table height/size fixed for variant {0}: {1}" -f $v.Letter, $refText)
+    Write-BatchLog ("    VR table height/size fixed for variant {0} ({1}): {2}" -f $v.Letter, $v.Ini, $refText)
 }
 
 function Restore-UserIni {
@@ -356,8 +419,7 @@ if (-not (Test-Path -LiteralPath $logCsv)) { 'Time;Table;Status;Seconds' | Out-F
 $env:XR_RUNTIME_JSON = $runtimeJson
 $env:VPXCAPTURE_INI = $runtimeIni
 $env:VPXCAPTURE_LOG = Join-Path $LogDir 'vpxcapture-runtime.log'
-# VPX 10.8 reads the keyboard with DirectInput: keys must be sent as real (synthetic) key presses
-$env:VPXCAPTURE_KEYMETHOD = if ($VpxVersion -eq '10.8') { 'sendinput' } else { 'post' }
+# How keys are sent (VPXCAPTURE_KEYMETHOD) is set per table from the type of its VPX variant
 
 # ---------------------------------------------------------------------------------------------
 # Batch log + VPX window watcher (windows are only taken from the VPX process, by PID)
@@ -505,11 +567,21 @@ function Split-Args([string]$text) {
     foreach ($m in [regex]::Matches($text, '"[^"]*"|\S+')) { $list += $m.Value }
     return ,$list
 }
-$baseArgs = Split-Args $VpxArguments
-if (-not ($baseArgs | Where-Object { $_ -ieq '-play' })) { $baseArgs += '-play' }
-Write-BatchLog ("=== Start: VPX {0} | {1} | options: {2} | key method: {3} | mode: {4}" -f $VpxVersion, $VpxExe, ($baseArgs -join ' '), $env:VPXCAPTURE_KEYMETHOD, ($Mode + $(if ($Mode -eq 'video') { ' ' + $videoFormat } else { '' })))
+Write-BatchLog ("=== Start: {0} tables | mode: {1}" -f $jobs.Count, ($Mode + $(if ($Mode -eq 'video') { ' ' + $videoFormat } else { '' })))
+foreach ($l in $VpxVariantLetters) {
+    $v = $script:variants[$l]
+    if (-not $v.Exe -and $usedLetters -notcontains $l) { continue }
+    $state = switch ($v.Problem) { 'no-program' { 'NO PROGRAM' } 'exe-missing' { 'PROGRAM NOT FOUND' } 'ini-missing' { 'SETTINGS FILE NOT FOUND' } default { 'ok' } }
+    Write-BatchLog ("    Variant {0}: {1} | type {2}{3} | options: {4} | settings: {5}{6} | {7}" -f (Get-VariantName $v), $v.Exe, $v.Kind, $(if (Test-VpxKindUntested $v.Kind) { ' (untested)' } else { '' }), $v.Args, $v.Ini, $(if ($v.IniAuto) { ' (automatic)' } else { '' }), $state)
+}
+if ($script:csv) {
+    Write-BatchLog ("    Table list: {0} ({1} rows, column VPX {2})" -f $TablesCsv, $script:csv.Rows, $(if ($script:csv.HasVpxColumn) { 'found' } else { 'missing: all tables use variant A' }))
+    if ($script:csv.Duplicates.Count -gt 0) { Write-BatchLog ("    Table list: file names listed more than once (first line used): {0}" -f (($script:csv.Duplicates | Select-Object -Unique) -join ', ')) }
+} else {
+    Write-BatchLog '    No table list: all tables use variant A'
+}
+if ($Variant) { Write-BatchLog "    Only VPX variant $Variant" }
 Write-BatchLog ("    Close after each table: {0}" -f ($KillAfterEach -join ', '))
-if ($script:vrRefText) { Write-BatchLog ("    VR table height/size fixed: {0}" -f $script:vrRefText) }
 # Leftovers of an earlier, interrupted run (e.g. batch stopped while a table was running) would count as
 # 'already running' and never be ended. So they are ended once at the start, unless a PinUP Popper frontend
 # (PinUpMenu) is running, which uses PinUpDisplay/PinUpPlayer itself.
@@ -531,29 +603,72 @@ if ($Tune) { $env:VPXCAPTURE_TUNE = '1' } else { Remove-Item Env:VPXCAPTURE_TUNE
 # Main loop
 # ---------------------------------------------------------------------------------------------
 $n = 0; $ok = 0; $failed = 0; $skipped = 0
+$skippedVariant = @()
+$script:cur = $null
+# Environment variables set per VPX type: remember the values from before the run
+$script:origEnv = @{}
+foreach ($name in @('SDL_WINDOWS_RAW_KEYBOARD')) {
+    $val = [Environment]::GetEnvironmentVariable($name)
+    if ($null -ne $val) { $script:origEnv[$name] = $val }
+}
 try {
-foreach ($t in $tables) {
+foreach ($job in $jobs) {
+    $t = $job.Table
     $n++
+    # VPX variant of this table: never captured with another program
+    $v = $null; $why = ''
+    if (-not $job.Letter) { $why = "unknown VPX variant '$($job.Raw)' (use A, B, C or D)" }
+    else {
+        $v = $script:variants[$job.Letter]
+        switch ($v.Problem) {
+            'no-program'  { $why = "variant $($job.Letter) has no VPX program" }
+            'exe-missing' { $why = "VPX program of variant $($job.Letter) not found: $($v.Exe)" }
+            'ini-missing' { $why = "VPX settings file of variant $($job.Letter) not found: $($v.Ini)" }
+        }
+    }
+    if ($why) {
+        if ($Tune) { throw "Table not started: $why" }
+        $skippedVariant += [pscustomobject]@{ Table = $t.Name; Reason = $why }
+        Write-Host ("[{0}/{1}] skipped: {2} - {3}" -f $n, $jobs.Count, $t.Name, $why) -ForegroundColor Yellow
+        Write-BatchLog ("[{0}/{1}] {2}" -f $n, $jobs.Count, $t.Name)
+        Write-BatchLog "  SKIPPED: $why"
+        ('{0};{1};{2};{3:N0}' -f (Get-Date -Format s), $t.Name, 'skipped-variant', 0) | Out-File -FilePath $logCsv -Append -Encoding utf8
+        continue
+    }
     $picDir = if ($PicturesInTablesFolder) { $t.DirectoryName } else { $OutDir }
     $out = Join-Path $picDir ($t.BaseName + $ext)
     if ((Test-Path -LiteralPath $out) -and -not $Force -and -not $Tune) {
-        $skipped++; Write-Host ("[{0}/{1}] skipped (exists): {2}" -f $n, $tables.Count, $t.Name) -ForegroundColor DarkGray
+        $skipped++; Write-Host ("[{0}/{1}] skipped (exists): {2}" -f $n, $jobs.Count, $t.Name) -ForegroundColor DarkGray
         continue
     }
     if (-not $Tune -and (Test-Path -LiteralPath $out)) { Remove-Item -LiteralPath $out -Force }
     $env:VPXCAPTURE_OUT = $out
-    Write-Info ("[{0}/{1}] {2}" -f $n, $tables.Count, $t.Name)
+    Write-Info ("[{0}/{1}] {2}   [VPX {3}]" -f $n, $jobs.Count, $t.Name, (Get-VariantName $v))
+    $script:cur = $v
+    Set-VrReference $v
+    $env:VPXCAPTURE_KEYMETHOD = Get-VpxKindKeyMethod $v.Kind
+    # Environment of this VPX type (e.g. 10.9: window messages instead of raw keyboard input); others are removed again
+    $kindEnv = Get-VpxKindEnv $v.Kind
+    foreach ($name in @('SDL_WINDOWS_RAW_KEYBOARD')) {
+        if ($kindEnv.Contains($name)) { Set-Item -Path "env:$name" -Value $kindEnv[$name] }
+        elseif ($script:origEnv.ContainsKey($name)) { Set-Item -Path "env:$name" -Value $script:origEnv[$name] }
+        else { Remove-Item -Path "env:$name" -ErrorAction SilentlyContinue }
+    }
+    $envText = (@($kindEnv.Keys | ForEach-Object { '{0}={1}' -f $_, $kindEnv[$_] }) -join ' ')
+    $baseArgs = Split-Args $v.Args
+    if (-not ($baseArgs | Where-Object { $_ -ieq '-play' })) { $baseArgs += '-play' }
 
     $vpxArgs = @()
     if ($UseCaptureIni) { $vpxArgs += @('-Ini', ('"{0}"' -f $CaptureIni)) }
     $vpxArgs += $baseArgs
     $vpxArgs += ('"{0}"' -f $t.FullName)
-    Write-BatchLog ("[{0}/{1}] {2}" -f $n, $tables.Count, $t.Name)
-    Write-BatchLog ("  Command: `"{0}`" {1}" -f $VpxExe, ($vpxArgs -join ' '))
+    Write-BatchLog ("[{0}/{1}] {2}" -f $n, $jobs.Count, $t.Name)
+    Write-BatchLog ("  VPX variant {0}{1} | type {2}{3} | key method {4}{5} | settings {6}" -f (Get-VariantName $v), $(if ($job.NotInList) { ' (not in the table list)' } else { '' }), $v.Kind, $(if (Test-VpxKindUntested $v.Kind) { ' (untested)' } else { '' }), $env:VPXCAPTURE_KEYMETHOD, $(if ($envText) { ' | ' + $envText } else { '' }), $v.Ini)
+    Write-BatchLog ("  Command: `"{0}`" {1}" -f $v.Exe, ($vpxArgs -join ' '))
     # Programs that appeared late after the previous table (or survived it) are ended before the next one
     Close-Helpers 0 'Left over from the previous table'
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath $VpxExe -ArgumentList $vpxArgs -WorkingDirectory (Split-Path $VpxExe) -PassThru
+    $p = Start-Process -FilePath $v.Exe -ArgumentList $vpxArgs -WorkingDirectory (Split-Path -Parent $v.Exe) -PassThru
     $null = $p.Handle  # needed so ExitCode is available later (PowerShell 5.1)
 
     if ($Tune) {
@@ -592,4 +707,21 @@ if (-not $Tune -and $n -gt 0) {
 
 Write-Host ''
 $picWhere = if ($PicturesInTablesFolder) { 'the tables folder (next to each table)' } else { $OutDir }
-Write-Host ("Done: {0} ok, {1} failed, {2} skipped. Pictures in {3}" -f $ok, $failed, $skipped, $picWhere) -ForegroundColor Green
+Write-Host ("Done: {0} ok, {1} failed, {2} skipped (picture exists). Pictures in {3}" -f $ok, $failed, $skipped, $picWhere) -ForegroundColor Green
+Write-BatchLog ("=== Done: {0} ok, {1} failed, {2} skipped (picture exists), {3} skipped (VPX variant)" -f $ok, $failed, $skipped, $skippedVariant.Count)
+if ($notInList -gt 0) {
+    $msg = "{0} table(s) are not in the table list and used variant A." -f $notInList
+    Write-Host $msg -ForegroundColor DarkYellow
+    Write-BatchLog "    $msg"
+}
+if ($skippedVariant.Count -gt 0) {
+    $parts = @($skippedVariant | Group-Object Reason | ForEach-Object { '{0} ({1})' -f $_.Name, $_.Count })
+    $msg = "Skipped because of the VPX variant: {0} table(s) - {1}" -f $skippedVariant.Count, ($parts -join '; ')
+    Write-Host ''
+    Write-Host $msg -ForegroundColor Yellow
+    Write-BatchLog "    $msg"
+    foreach ($sv in $skippedVariant) {
+        Write-Host ("  {0}" -f $sv.Table) -ForegroundColor Yellow
+        Write-BatchLog ("      {0}: {1}" -f $sv.Table, $sv.Reason)
+    }
+}

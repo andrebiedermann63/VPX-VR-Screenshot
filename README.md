@@ -38,6 +38,7 @@ The pictures are made for the **[VPX VR Launcher](https://github.com/andrebieder
 - **Pictures or videos** – PNG in any size with supersampling, or short MP4 (H.264) / OGV (Ogg Theora) clips with a smooth camera swing, in demo mode or with a running game.
 - **Robust** – hanging tables and script error dialogs are skipped, leftover PinUP and B2S programs are closed, and your VPX settings are restored afterwards.
 - **Independent of your headset settings** – moved the table up or down while playing? Table height and size are pinned for every capture, so the pictures stay the same.
+- **Several VPX versions** – up to four VPX programs (variants A-D, e.g. 10.8 GL and 10.9); a table list (e.g. the launcher's `tables.csv`) says which table uses which. A table is never captured with the wrong program: if its program is missing, it is skipped and listed.
 - **English and German** – settings window in both languages, window size Normal / Large / Double.
 
 ## Requirements
@@ -47,7 +48,7 @@ The pictures are made for the **[VPX VR Launcher](https://github.com/andrebieder
 - VR enabled in VPX (*Enable VR* = Enabled or Autodetect)
 - No VR headset is needed for the captures
 
-Tested with VPX 10.8 (GL, OpenComposite) and VPX 10.8.1 (BGFX) on Windows 11 with an RTX 4090.
+Tested with VPX 10.8 (GL, OpenComposite) and VPX 10.8.1 (BGFX) on Windows 11 with an RTX 4090. VPX 10.9 can be set up as a variant but is not tested yet.
 
 ## Installation
 
@@ -71,6 +72,7 @@ The complete user guide is in [`dist/README.md`](dist/README.md) (German: [`dist
 | Capture all tables | *Capture all tables* in the Setup window, or `Capture.exe` |
 | Recreate all pictures | `Capture.exe -Force` |
 | Keep pictures of removed tables | `Capture.exe -KeepOrphans` |
+| Only the tables of one VPX variant | `Capture.exe -Variant C` (or Setup, tab VPX) |
 | Preview mode without a window | Drop a table on `Tune.bat` |
 | If your antivirus blocks the exe files | `Setup.bat` and `Capture.bat` do the same |
 | Cancel a running batch | `Ctrl+C` in the console window |
@@ -93,7 +95,9 @@ cmake -B build -A x64
 cmake --build build --config Release
 ```
 
-The DLL and `SelfTest.exe` are copied to `dist\runtime\`, `Setup.exe` and `Capture.exe` to `dist\`. The `dist` folder is then the complete tool.
+The DLL and `SelfTest.exe` are copied to `dist\runtime\`, `Setup.exe` and `Capture.exe` to `dist\`. Copy `dist\Capture-Settings.example.ini` to `Capture-Settings.ini` and `dist\runtime\vpxcapture.example.ini` to `vpxcapture.ini`; the `dist` folder is then the complete tool.
+
+The releases are built and published by GitHub Actions (`.github/workflows/release.yml`, see [`docs/TECHNICAL.md`](docs/TECHNICAL.md#releases)).
 
 **llvm-mingw (cross-compiling, how the releases are built):** see [`docs/TECHNICAL.md`](docs/TECHNICAL.md#building).
 

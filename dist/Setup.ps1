@@ -41,8 +41,9 @@ $files = @{
     settings = Join-Path $ScriptDir 'Capture-Settings.ini'
 }
 $captureScript = Join-Path $ScriptDir 'Capture-Tables.ps1'
+$variantsScript = Join-Path $ScriptDir 'VpxVariants.ps1'
 $langDir = Join-Path $ScriptDir 'lang'
-foreach ($f in @($files.runtime, $captureScript)) {
+foreach ($f in @($files.runtime, $captureScript, $variantsScript)) {
     if (-not (Test-Path -LiteralPath $f)) { [Windows.Forms.MessageBox]::Show("Missing / fehlt: $f", 'VPX VR Screenshot') | Out-Null; exit 1 }
 }
 if (-not (Test-Path -LiteralPath $files.settings)) { Set-Content -LiteralPath $files.settings -Value "[Pfade]`r`n`r`n[Optionen]" -Encoding Ascii }
@@ -54,6 +55,34 @@ function Read-Ini($file, $section, $key, $def) {
 }
 function Write-Ini($file, $section, $key, $value) {
     [VpxIni]::WritePrivateProfileString($section, $key, [string]$value, $files[$file]) | Out-Null
+}
+
+# VPX variants A-D and the table list (shared with Capture-Tables.ps1)
+. $variantsScript
+function Get-SetupVariants { return (Get-VpxVariants { param($k) Read-Ini 'settings' 'Pfade' $k '' }) }
+# Process names of all VPX programs of the variants (to stop a running preview)
+function Get-VpxProcessNames {
+    $names = @()
+    foreach ($v in (Get-SetupVariants).Values) { if ($v.Exe) { $names += [IO.Path]::GetFileNameWithoutExtension($v.Exe) } }
+    if ($names.Count -eq 0) { $names = @('VPinballX_BGFX64') }
+    return ,@($names | Select-Object -Unique)
+}
+# Variant of one table and why it cannot be started ('' = fine)
+function Get-TableVariantInfo([string]$tablePath) {
+    $csvPath = Read-Ini 'settings' 'Pfade' 'TablesCsv' ''
+    $csv = $null
+    if ($csvPath) {
+        if (-not (Test-Path -LiteralPath $csvPath -PathType Leaf)) { return @{ Why = ((T 'TableListMissing') -f $csvPath); Variant = $null } }
+        try { $csv = Read-TablesCsv $csvPath } catch { return @{ Why = ((T 'TableListError') -f $_.Exception.Message); Variant = $null } }
+    }
+    $rv = Resolve-TableVariant $csv ([IO.Path]::GetFileName($tablePath))
+    if (-not $rv.Letter) { return @{ Why = ((T 'VariantUnknown') -f $rv.Raw); Variant = $null } }
+    $v = (Get-SetupVariants)[$rv.Letter]
+    $why = ''
+    if ($v.Problem -eq 'no-program') { $why = (T 'VariantNoProgram') -f $v.Letter }
+    elseif ($v.Problem -eq 'exe-missing') { $why = (T 'VariantExeMissing') -f $v.Letter, $v.Exe }
+    elseif ($v.Problem -eq 'ini-missing') { $why = (T 'VariantIniMissing') -f $v.Letter, $v.Ini }
+    return @{ Why = $why; Variant = $v }
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -70,8 +99,6 @@ $S = $languages[$langCode]
 if (-not $S) { [Windows.Forms.MessageBox]::Show("No language files in $langDir", 'VPX VR Screenshot') | Out-Null; exit 1 }
 function T($key) { if ($S.ContainsKey($key)) { return $S[$key] } if ($languages['en'] -and $languages['en'].ContainsKey($key)) { return $languages['en'][$key] } return $key }
 
-$VpxExeForName = Read-Ini 'settings' 'Pfade' 'VpxExe' ''
-$vpxProcessName = if ($VpxExeForName) { [IO.Path]::GetFileNameWithoutExtension($VpxExeForName) } else { 'VPinballX_BGFX64' }
 
 # ---------------------------------------------------------------------------------------------
 # Window size (Normal 100% / Large 150% / Double 200%)
@@ -212,8 +239,9 @@ $tabStart = New-Object Windows.Forms.TabPage; $tabStart.Text = (T 'TabStart'); $
 $tabCam = New-Object Windows.Forms.TabPage; $tabCam.Text = (T 'TabCamera'); $tabs.TabPages.Add($tabCam)
 $tabCap = New-Object Windows.Forms.TabPage; $tabCap.Text = (T 'TabCapture'); $tabs.TabPages.Add($tabCap)
 $tabVid = New-Object Windows.Forms.TabPage; $tabVid.Text = (T 'TabVideo'); $tabs.TabPages.Add($tabVid)
+$tabVpx = New-Object Windows.Forms.TabPage; $tabVpx.Text = (T 'TabVpx'); $tabs.TabPages.Add($tabVpx)
 $tabBat = New-Object Windows.Forms.TabPage; $tabBat.Text = (T 'TabBatch'); $tabs.TabPages.Add($tabBat)
-foreach ($tp in @($tabStart, $tabCam, $tabCap, $tabBat)) { $tp.AutoScroll = $true; $tp.UseVisualStyleBackColor = $true }
+foreach ($tp in @($tabStart, $tabCam, $tabCap, $tabVid, $tabVpx, $tabBat)) { $tp.AutoScroll = $true; $tp.UseVisualStyleBackColor = $true }
 
 # Bottom: status + hint
 $lblStatus = New-Label $left (T 'Ready') 12 822 470 $false
@@ -281,9 +309,9 @@ function Add-TextField($tab, [ref]$yRef, $label, $file, $section, $key, $def, $b
         $b.Add_Click({
             param($sender, $e)
             $box = $sender.Tag.Box
-            if ($sender.Tag.Mode -eq 'file') {
+            if ($sender.Tag.Mode -eq 'file' -or $sender.Tag.Mode -eq 'csv') {
                 $dlg = New-Object Windows.Forms.OpenFileDialog
-                $dlg.Filter = 'VPX (*.exe)|*.exe'
+                $dlg.Filter = if ($sender.Tag.Mode -eq 'csv') { 'CSV (*.csv)|*.csv|*.*|*.*' } else { 'VPX (*.exe)|*.exe' }
                 if ($box.Text -and (Test-Path -LiteralPath $box.Text)) { $dlg.InitialDirectory = Split-Path $box.Text }
                 if ($dlg.ShowDialog() -eq 'OK') { $box.Text = $dlg.FileName }
             } else {
@@ -379,45 +407,48 @@ $lblVrRef = New-Label $tabCam '' 240 ($y - 4) 215 $false
 $lblVrRef.Size = New-Object Drawing.Size(215, 44)
 $lblVrRef.ForeColor = [Drawing.Color]::DimGray
 $lblVrRef.Font = New-Object Drawing.Font('Segoe UI', 8.5)
-function Get-VrRefInfo {
-    $ver = Read-Ini 'settings' 'Pfade' 'VpxVersion' '10.8.1'
-    if ($ver -ne '10.8') { $ver = '10.8.1' }
-    $defaults = if ($ver -eq '10.8') {
-        [ordered]@{ 'PlayerVR.TableZ' = '80'; 'PlayerVR.Slope' = '6.5'; 'PlayerVR.ScaleToFixedWidth' = '0'; 'PlayerVR.ScaleAbsolute' = '55'; 'PlayerVR.ScaleRelative' = '1' }
-    } else {
-        [ordered]@{ 'PlayerVR.TableZ' = '0'; 'Player.LockbarWidth' = '70'; 'Player.LockbarHeight' = '85' }
+# One entry per VPX type used by the variants (reference section VRReference_<type>)
+function Get-VrRefInfos {
+    $list = @()
+    $seen = @{}
+    foreach ($v in (Get-SetupVariants).Values) {
+        if (-not $v.Exe -or $seen.ContainsKey($v.Kind)) { continue }
+        $seen[$v.Kind] = $true
+        $primary = $null
+        if ($v.Ini -and (Test-Path -LiteralPath $v.Ini -PathType Leaf)) { $primary = $v.Ini }
+        $list += @{ Version = $v.Kind; Section = (Get-VrRefSection $v.Kind); Defaults = (Get-VrRefDefaults $v.Kind); Primary = $primary; Neutral = (Test-VrRefNeutral $v.Kind) }
     }
-    $cands = @()
-    $exe = Read-Ini 'settings' 'Pfade' 'VpxExe' ''
-    if ($env:APPDATA) {
-        if ($ver -eq '10.8') { $cands += (Join-Path $env:APPDATA 'VPinballX\VPinballX.ini') } else { $cands += (Join-Path $env:APPDATA 'VPinballX\10.8\VPinballX.ini') }
-    }
-    if ($exe) { $cands += (Join-Path (Split-Path $exe) 'VPinballX.ini') }
-    $primary = $null
-    foreach ($c in $cands) { if (Test-Path -LiteralPath $c) { $primary = $c; break } }
-    return @{ Version = $ver; Section = "VRReference_$ver"; Defaults = $defaults; Primary = $primary }
+    return ,$list
 }
 function Update-VrRefLabel {
-    $info = Get-VrRefInfo
-    $parts = @()
-    foreach ($k in $info.Defaults.Keys) {
-        $v = [VpxIni]::Get($info.Section, $k, '', $files.settings).Trim()
-        if ($v -ne '') { $parts += ('{0} {1}' -f $k.Split('.')[1], $v) }
+    $lines = @()
+    foreach ($info in (Get-VrRefInfos)) {
+        $parts = @()
+        foreach ($k in $info.Defaults.Keys) {
+            $v = [VpxIni]::Get($info.Section, $k, '', $files.settings).Trim()
+            if ($v -eq '' -and $info.Neutral) { $v = $info.Defaults[$k] }   # fixed neutral values (VPX defaults)
+            if ($v -ne '') { $parts += ('{0} {1}' -f $k.Split('.')[1], $v) }
+        }
+        if ($parts.Count -gt 4) { $parts = @($parts[0..3]) + @('...') }
+        if ($parts.Count -gt 0) { $lines += ("VPX $($info.Version): " + ($parts -join ', ')) }
     }
-    $lblVrRef.Text = if ($parts.Count -gt 0) { "VPX $($info.Version): " + ($parts -join ', ') } else { (T 'VrFixNone') }
+    $lblVrRef.Text = if ($lines.Count -gt 0) { $lines -join "`r`n" } else { (T 'VrFixNone') }
 }
 $btnVrRef.Add_Click({
-    $info = Get-VrRefInfo
-    if (-not $info.Primary) { $script:lblStatus.Text = (T 'VrFixNoIni'); return }
-    if (Get-Process -Name $vpxProcessName -ErrorAction SilentlyContinue) { $script:lblStatus.Text = (T 'VrFixStopFirst'); return }
-    foreach ($k in $info.Defaults.Keys) {
-        $sec, $key = $k.Split('.', 2)
-        $v = [VpxIni]::Get($sec, $key, '', $info.Primary).Trim()
-        if ($v -eq '') { $v = $info.Defaults[$k] }
-        [VpxIni]::WritePrivateProfileString($info.Section, $k, $v, $files.settings) | Out-Null
+    # Types with fixed neutral values (10.9) never take values from a session with the real headset
+    $infos = @(Get-VrRefInfos | Where-Object { $_.Primary -and -not $_.Neutral })
+    if ($infos.Count -eq 0) { $script:lblStatus.Text = (T 'VrFixNoIni'); return }
+    if (Get-Process -Name (Get-VpxProcessNames) -ErrorAction SilentlyContinue) { $script:lblStatus.Text = (T 'VrFixStopFirst'); return }
+    foreach ($info in $infos) {
+        foreach ($k in $info.Defaults.Keys) {
+            $sec, $key = $k.Split('.', 2)
+            $v = [VpxIni]::Get($sec, $key, '', $info.Primary).Trim()
+            if ($v -eq '') { $v = $info.Defaults[$k] }
+            [VpxIni]::WritePrivateProfileString($info.Section, $k, $v, $files.settings) | Out-Null
+        }
     }
     Update-VrRefLabel
-    $script:lblStatus.Text = (T 'VrFixTaken') -f $info.Primary
+    $script:lblStatus.Text = (T 'VrFixTaken') -f (($infos | ForEach-Object { $_.Primary }) -join ', ')
 })
 Update-VrRefLabel
 $y += 46
@@ -546,47 +577,9 @@ $vidHint.ForeColor = [Drawing.Color]::DimGray
 # ---- Tab: Batch -----------------------------------------------------------------------------
 $y = 4
 Add-Header $tabBat ([ref]$y) (T 'HdrPaths')
-Add-TextField $tabBat ([ref]$y) (T 'BatVpxExe') 'settings' 'Pfade' 'VpxExe' '' 'file' | Out-Null
 Add-TextField $tabBat ([ref]$y) (T 'BatTablesDir') 'settings' 'Pfade' 'TablesDir' '' 'folder' | Out-Null
-# VPX version + start options (one row each)
-New-Label $tabBat (T 'BatVpxVersion') 10 ($y + 4) 200 $false | Out-Null
-$cmbVer = New-Object Windows.Forms.ComboBox
-$cmbVer.DropDownStyle = 'DropDownList'
-$cmbVer.Location = New-Object Drawing.Point(220, $y)
-$cmbVer.Size = New-Object Drawing.Size(230, 28)
-[void]$cmbVer.Items.Add('10.8.1 (BGFX)')
-[void]$cmbVer.Items.Add('10.8 (GL, OpenComposite)')
-$tabBat.Controls.Add($cmbVer)
-$y += 34
-New-Label $tabBat (T 'BatVpxArgs') 10 ($y + 4) 200 $false | Out-Null
-$tbArgs = New-Object Windows.Forms.TextBox
-$tbArgs.Location = New-Object Drawing.Point(220, $y)
-$tbArgs.Size = New-Object Drawing.Size(230, 28)
-$tabBat.Controls.Add($tbArgs)
 $tip = New-Object Windows.Forms.ToolTip
 $tip.AutoPopDelay = 20000
-$tip.SetToolTip($tbArgs, (T 'BatVpxArgsTip'))
-$tip.SetToolTip($cmbVer, (T 'BatVpxArgsTip'))
-$y += 36
-$defaultArgs = @{ '10.8.1' = '-play'; '10.8' = '-minimized -play' }
-$curVer = Read-Ini 'settings' 'Pfade' 'VpxVersion' '10.8.1'
-if ($curVer -ne '10.8') { $curVer = '10.8.1' }
-$cmbVer.SelectedIndex = $(if ($curVer -eq '10.8') { 1 } else { 0 })
-$tbArgs.Text = Read-Ini 'settings' 'Pfade' 'VpxArguments' $defaultArgs[$curVer]
-$cmbVer.Add_SelectedIndexChanged({
-    if ($script:loading) { return }
-    $old = Read-Ini 'settings' 'Pfade' 'VpxVersion' '10.8.1'; if ($old -ne '10.8') { $old = '10.8.1' }
-    $new = if ($cmbVer.SelectedIndex -eq 1) { '10.8' } else { '10.8.1' }
-    Write-Ini 'settings' 'Pfade' 'VpxVersion' $new
-    # unchanged default options follow the version
-    if (-not $tbArgs.Text.Trim() -or $tbArgs.Text.Trim() -eq $defaultArgs[$old]) { $tbArgs.Text = $defaultArgs[$new] }
-    $script:lblStatus.Text = (T 'Saved') -f 'VpxVersion', $new
-})
-$tbArgs.Add_TextChanged({
-    if ($script:loading) { return }
-    Write-Ini 'settings' 'Pfade' 'VpxArguments' $tbArgs.Text.Trim()
-    $script:lblStatus.Text = (T 'Saved') -f 'VpxArguments', $tbArgs.Text.Trim()
-})
 $chkPicsInTables = Add-CheckField $tabBat ([ref]$y) (T 'BatPicsInTables') 'settings' 'Pfade' 'PicturesInTablesFolder' '0'
 Add-TextField $tabBat ([ref]$y) (T 'BatOutDir') 'settings' 'Pfade' 'OutDir' (Join-Path $ScriptDir 'screenshots') 'folder' | Out-Null
 Add-Header $tabBat ([ref]$y) (T 'HdrOptions')
@@ -649,6 +642,185 @@ $btnBatch = New-Button $tabBat (T 'BatStart') 10 $y 440
 $btnBatch.Height = 40
 $btnBatch.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
 
+# ---- Tab: VPX (variants A-D, table list, filter) -------------------------------------------
+$y = 4
+Add-Header $tabVpx ([ref]$y) (T 'HdrVariants')
+$varHint = New-Label $tabVpx (T 'VariantsHint') 10 ($y - 8) 440 $false
+$varHint.Size = New-Object Drawing.Size(440, 54)
+$varHint.ForeColor = [Drawing.Color]::DimGray
+$varHint.Font = New-Object Drawing.Font('Segoe UI', 8.5)
+$y += 50
+$kindNames = @('10.8 (GL, OpenComposite)', '10.8.1 (BGFX)', (T 'Kind109'))
+$script:varUi = @{}
+$onVarText = {
+    param($sender, $e)
+    if ($script:loading) { return }
+    $t = $sender.Tag
+    Write-Ini 'settings' 'Pfade' $t.Key $sender.Text.Trim()
+    $script:lblStatus.Text = (T 'Saved') -f $t.Key, $sender.Text.Trim()
+    Update-VariantState $t.Letter
+    if ($t.Key -like 'VpxExe*' -or $t.Key -like 'VpxIni*') { Update-VrRefLabel; Update-CsvState }
+}
+$onVarBrowse = {
+    param($sender, $e)
+    $t = $sender.Tag
+    $dlg = New-Object Windows.Forms.OpenFileDialog
+    $dlg.Filter = if ($t.Mode -eq 'ini') { 'VPinballX.ini (*.ini)|*.ini|*.*|*.*' } else { 'VPX (*.exe)|*.exe' }
+    $cur = $t.Box.Text.Trim()
+    if (-not $cur -and $t.Mode -eq 'ini') { $cur = [string](Get-SetupVariants)[$t.Letter].Ini }
+    if ($cur) { try { $d = Split-Path -Parent $cur; if ($d -and (Test-Path -LiteralPath $d)) { $dlg.InitialDirectory = $d } } catch {} }
+    if ($dlg.ShowDialog() -eq 'OK') { $t.Box.Text = $dlg.FileName }
+}
+function New-VarTextBox($l, [string]$base, $x, $yy, $w) {
+    $key = Get-VariantKey $base $l
+    $tb = New-Object Windows.Forms.TextBox
+    $tb.Location = New-Object Drawing.Point($x, $yy)
+    $tb.Size = New-Object Drawing.Size($w, 28)
+    $tb.Text = Read-Ini 'settings' 'Pfade' $key ''
+    $tb.Tag = @{ Key = $key; Letter = $l }
+    $tabVpx.Controls.Add($tb)
+    return $tb
+}
+foreach ($l in $VpxVariantLetters) {
+    $lblLetter = New-Label $tabVpx $l 10 $y 28 $true
+    $lblLetter.Font = New-Object Drawing.Font('Segoe UI', 13, [Drawing.FontStyle]::Bold)
+    $lblLetter.Size = New-Object Drawing.Size(28, 30)
+    New-Label $tabVpx (T 'VarName') 40 ($y + 4) 84 $false | Out-Null
+    $tbName = New-VarTextBox $l 'VpxLabel' 125 $y 120
+    $cmbKind = New-Object Windows.Forms.ComboBox
+    $cmbKind.DropDownStyle = 'DropDownList'
+    $cmbKind.Location = New-Object Drawing.Point(252, $y)
+    $cmbKind.Size = New-Object Drawing.Size(198, 28)
+    foreach ($kn in $kindNames) { [void]$cmbKind.Items.Add($kn) }
+    $kind = ConvertTo-VpxKind (Read-Ini 'settings' 'Pfade' (Get-VariantKey 'VpxVersion' $l) '')
+    $cmbKind.SelectedIndex = [Array]::IndexOf($VpxKinds, $kind)
+    $cmbKind.Tag = @{ Letter = $l }
+    $tabVpx.Controls.Add($cmbKind)
+    $tip.SetToolTip($cmbKind, (T 'VarTypeTip'))
+    $y += 34
+    New-Label $tabVpx (T 'VarProgram') 40 ($y + 4) 84 $false | Out-Null
+    $tbExe = New-VarTextBox $l 'VpxExe' 125 $y 285
+    $bExe = New-Button $tabVpx (T 'Browse') 414 ($y - 2) 36
+    $bExe.Tag = @{ Box = $tbExe; Mode = 'exe'; Letter = $l }
+    $bExe.Add_Click($onVarBrowse)
+    $y += 34
+    New-Label $tabVpx (T 'VarOptions') 40 ($y + 4) 84 $false | Out-Null
+    $tbArgs = New-VarTextBox $l 'VpxArguments' 125 $y 325
+    if (-not $tbArgs.Text) { $tbArgs.Text = Get-VpxKindDefaultArgs $kind }
+    $tip.SetToolTip($tbArgs, (T 'BatVpxArgsTip'))
+    $y += 34
+    New-Label $tabVpx (T 'VarIni') 40 ($y + 4) 84 $false | Out-Null
+    $tbIni = New-VarTextBox $l 'VpxIni' 125 $y 285
+    $tip.SetToolTip($tbIni, (T 'VarIniTip'))
+    $bIni = New-Button $tabVpx (T 'Browse') 414 ($y - 2) 36
+    $bIni.Tag = @{ Box = $tbIni; Mode = 'ini'; Letter = $l }
+    $bIni.Add_Click($onVarBrowse)
+    $y += 32
+    $lblState = New-Label $tabVpx '' 125 $y 325 $false
+    $lblState.Size = New-Object Drawing.Size(325, 38)
+    $lblState.Font = New-Object Drawing.Font('Segoe UI', 8.5)
+    $y += 48
+    foreach ($tb in @($tbName, $tbExe, $tbArgs, $tbIni)) { $tb.Add_TextChanged($onVarText) }
+    $cmbKind.Add_SelectedIndexChanged({
+        param($sender, $e)
+        if ($script:loading) { return }
+        $lt = $sender.Tag.Letter
+        $key = Get-VariantKey 'VpxVersion' $lt
+        $old = ConvertTo-VpxKind (Read-Ini 'settings' 'Pfade' $key '')
+        $new = $VpxKinds[$sender.SelectedIndex]
+        Write-Ini 'settings' 'Pfade' $key $new
+        # unchanged default options follow the type
+        $ui = $script:varUi[$lt]
+        if (-not $ui.Args.Text.Trim() -or $ui.Args.Text.Trim() -eq (Get-VpxKindDefaultArgs $old)) { $ui.Args.Text = Get-VpxKindDefaultArgs $new }
+        $script:lblStatus.Text = (T 'Saved') -f $key, $new
+        Update-VariantState $lt
+        Update-VrRefLabel
+    })
+    $script:varUi[$l] = @{ Name = $tbName; Kind = $cmbKind; Exe = $tbExe; Args = $tbArgs; Ini = $tbIni; State = $lblState }
+}
+function Update-VariantState([string]$l) {
+    $ui = $script:varUi[$l]
+    if (-not $ui) { return }
+    $v = (Get-SetupVariants)[$l]
+    if ($v.Problem -eq 'no-program') {
+        if ($l -eq 'A') { $ui.State.Text = (T 'VarStateNoProgram'); $ui.State.ForeColor = [Drawing.Color]::Firebrick }
+        else { $ui.State.Text = (T 'VarStateUnused'); $ui.State.ForeColor = [Drawing.Color]::Gray }
+    }
+    elseif ($v.Problem -eq 'exe-missing') { $ui.State.Text = (T 'VarStateExeMissing'); $ui.State.ForeColor = [Drawing.Color]::Firebrick }
+    elseif ($v.Problem -eq 'ini-missing') { $ui.State.Text = (T 'VarStateIniMissing') -f $v.Ini; $ui.State.ForeColor = [Drawing.Color]::Firebrick }
+    else {
+        $ui.State.Text = ((T 'VarStateOk') -f $v.Ini) + $(if ($v.IniAuto) { (T 'VarStateAuto') } else { '' })
+        $ui.State.ForeColor = [Drawing.Color]::ForestGreen
+    }
+}
+$y += 4
+Add-Header $tabVpx ([ref]$y) (T 'HdrTableList')
+$tlHint = New-Label $tabVpx (T 'TableListHint') 10 ($y - 8) 440 $false
+$tlHint.Size = New-Object Drawing.Size(440, 54)
+$tlHint.ForeColor = [Drawing.Color]::DimGray
+$tlHint.Font = New-Object Drawing.Font('Segoe UI', 8.5)
+$y += 50
+$tbCsv = Add-TextField $tabVpx ([ref]$y) (T 'TableList') 'settings' 'Pfade' 'TablesCsv' '' 'csv'
+$lblCsv = New-Label $tabVpx '' 10 ($y - 6) 440 $false
+$lblCsv.Size = New-Object Drawing.Size(440, 40)
+$lblCsv.Font = New-Object Drawing.Font('Segoe UI', 8.5)
+$y += 38
+function Update-CsvState {
+    $p = Read-Ini 'settings' 'Pfade' 'TablesCsv' ''
+    $lblCsv.ForeColor = [Drawing.Color]::DimGray
+    if (-not $p) { $lblCsv.Text = (T 'TableListNone'); return }
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $lblCsv.Text = (T 'TableListMissing') -f $p; $lblCsv.ForeColor = [Drawing.Color]::Firebrick; return }
+    try {
+        $csv = Read-TablesCsv $p
+        if (-not $csv.HasVpxColumn) { $lblCsv.Text = (T 'TableListNoVpx') -f $csv.Map.Count; return }
+        $counts = @{}
+        $bad = @()
+        foreach ($raw in $csv.Map.Values) {
+            $u = ([string]$raw).Trim().ToUpperInvariant()
+            if ($u -eq '') { $u = 'A' }
+            if ($VpxVariantLetters -contains $u) { if ($counts.ContainsKey($u)) { $counts[$u] = $counts[$u] + 1 } else { $counts[$u] = 1 } }
+            else { $bad += [string]$raw }
+        }
+        $vars = Get-SetupVariants
+        $parts = @()
+        foreach ($l in $VpxVariantLetters) {
+            if (-not $counts.ContainsKey($l)) { continue }
+            $txt = '{0} {1}' -f $l, $counts[$l]
+            if ($vars[$l].Problem) { $txt += ' (' + $(if ($vars[$l].Problem -eq 'no-program') { (T 'VarStateNoProgram') } elseif ($vars[$l].Problem -eq 'exe-missing') { (T 'VarStateExeMissing') } else { (T 'VarStateIniMissing') -f $vars[$l].Ini }) + ')'; $lblCsv.ForeColor = [Drawing.Color]::Firebrick }
+            $parts += $txt
+        }
+        if ($bad.Count -gt 0) { $parts += ((T 'TableListInvalid') -f (($bad | Select-Object -Unique) -join ', ')); $lblCsv.ForeColor = [Drawing.Color]::Firebrick }
+        $lblCsv.Text = (T 'TableListInfo') -f $csv.Map.Count, ($parts -join ', ')
+    } catch {
+        $lblCsv.Text = (T 'TableListError') -f $_.Exception.Message
+        $lblCsv.ForeColor = [Drawing.Color]::Firebrick
+    }
+}
+$tbCsv.Add_TextChanged({ if (-not $script:loading) { Update-CsvState } })
+New-Label $tabVpx (T 'VariantFilter') 10 ($y + 4) 200 $false | Out-Null
+$cmbVarFilter = New-Object Windows.Forms.ComboBox
+$cmbVarFilter.DropDownStyle = 'DropDownList'
+$cmbVarFilter.Location = New-Object Drawing.Point(220, $y)
+$cmbVarFilter.Size = New-Object Drawing.Size(230, 28)
+[void]$cmbVarFilter.Items.Add((T 'VariantFilterAll'))
+foreach ($l in $VpxVariantLetters) { [void]$cmbVarFilter.Items.Add($l) }
+$curFilter = (Read-Ini 'settings' 'Optionen' 'VariantFilter' '').Trim().ToUpperInvariant()
+$cmbVarFilter.SelectedIndex = [Math]::Max(0, [Array]::IndexOf($VpxVariantLetters, $curFilter) + 1)
+$cmbVarFilter.Add_SelectedIndexChanged({
+    if ($script:loading) { return }
+    $val = if ($cmbVarFilter.SelectedIndex -le 0) { '' } else { $VpxVariantLetters[$cmbVarFilter.SelectedIndex - 1] }
+    Write-Ini 'settings' 'Optionen' 'VariantFilter' $val
+    $script:lblStatus.Text = (T 'Saved') -f 'VariantFilter', $cmbVarFilter.Text
+})
+$tabVpx.Controls.Add($cmbVarFilter)
+$y += 36
+$vfHint = New-Label $tabVpx (T 'VariantFilterHint') 10 ($y - 4) 440 $false
+$vfHint.Size = New-Object Drawing.Size(440, 40)
+$vfHint.ForeColor = [Drawing.Color]::DimGray
+$vfHint.Font = New-Object Drawing.Font('Segoe UI', 8.5)
+foreach ($l in $VpxVariantLetters) { Update-VariantState $l }
+Update-CsvState
+
 # ---- Tab: Getting started -------------------------------------------------------------------
 $intro = New-Object Windows.Forms.Label
 $intro.Text = (T 'Intro')
@@ -686,8 +858,7 @@ function Set-StepState($index, [bool]$done) {
     else { $icon.Text = [string][char]0x25CB; $icon.ForeColor = [Drawing.Color]::Gray }
 }
 function Update-Steps {
-    $exe = Read-Ini 'settings' 'Pfade' 'VpxExe' ''
-    Set-StepState 0 ([bool]($exe -and (Test-Path -LiteralPath $exe)))
+    Set-StepState 0 ((Get-SetupVariants)['A'].Problem -eq '')
     Set-StepState 1 ((Read-Ini 'settings' 'Optionen' 'SelfTestOk' '0') -eq '1')
     $td = Read-Ini 'settings' 'Pfade' 'TablesDir' ''
     $od = Read-Ini 'settings' 'Pfade' 'OutDir' ''
@@ -718,7 +889,7 @@ function Get-PictureDir([string]$tablePath) {
 }
 
 function Stop-Vpx {
-    Get-Process -Name $vpxProcessName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process -Name (Get-VpxProcessNames) -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     # helper programs the table may have started (B2S server, PinUP Player/Display)
     foreach ($h in ((Read-Ini 'settings' 'Optionen' 'CloseAfterTable' $script:helperDefault) -split '[,;]')) {
         $hn = $h.Trim() -replace '\.exe$', ''
@@ -733,11 +904,14 @@ function Stop-Vpx {
 
 function Start-Tune([string]$path) {
     if (-not $path -or -not $path.ToLower().EndsWith('.vpx')) { $lblStatus.Text = (T 'NeedVpx'); return }
+    # Never started with another VPX program than the one of its variant
+    $vi = Get-TableVariantInfo $path
+    if ($vi.Why) { $lblStatus.Text = (T 'TableNotStarted') -f $vi.Why; return }
     $lblStatus.Text = (T 'StartingVpx')
     $form.Refresh()
     Stop-Vpx
     $script:currentTable = $path
-    $lblTable.Text = [IO.Path]::GetFileName($path)
+    $lblTable.Text = [IO.Path]::GetFileName($path) + '   [VPX ' + (Get-VariantName $vi.Variant) + ']'
     $script:lastPreviewTime = [datetime]::MinValue
     $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$captureScript`" -Table `"$path`" -Tune"
     $script:tuneProc = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -WindowStyle Minimized -PassThru
@@ -814,14 +988,17 @@ $btnPresetDel.Add_Click({
 })
 Update-PresetList ''
 function Start-Batch {
-    if ([Windows.Forms.MessageBox]::Show((T 'BatStartConfirm'), (T 'WindowTitle'), 'OKCancel') -ne 'OK') { return }
+    $msg = T 'BatStartConfirm'
+    $vf = (Read-Ini 'settings' 'Optionen' 'VariantFilter' '').Trim()
+    if ($vf) { $msg = ((T 'BatVariantNote') -f $vf) + "`r`n`r`n" + $msg }
+    if ([Windows.Forms.MessageBox]::Show($msg, (T 'WindowTitle'), 'OKCancel') -ne 'OK') { return }
     Stop-Vpx
     $extra = if ($chkForce.Checked) { ' -Force' } else { '' }
     Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$captureScript`"$extra"
 }
 $btnBatch.Add_Click({ Start-Batch })
 
-$steps[0].Button.Add_Click({ $tabs.SelectedTab = $tabBat })
+$steps[0].Button.Add_Click({ $tabs.SelectedTab = $tabVpx })
 $steps[2].Button.Add_Click({ $tabs.SelectedTab = $tabBat })
 $steps[3].Button.Add_Click({ $btnOpen.PerformClick() })
 $steps[4].Button.Add_Click({ Start-Batch })
@@ -870,7 +1047,7 @@ $onDragDrop = {
     $dropped = $e.Data.GetData([Windows.Forms.DataFormats]::FileDrop)
     if ($dropped -and $dropped.Count -gt 0) { Start-Tune $dropped[0] }
 }
-foreach ($c in @($form, $left, $preview, $tabs, $tabStart, $tabCam, $tabCap, $tabBat)) {
+foreach ($c in @($form, $left, $preview, $tabs, $tabStart, $tabCam, $tabCap, $tabVid, $tabVpx, $tabBat)) {
     $c.AllowDrop = $true
     $c.Add_DragEnter($onDragEnter)
     $c.Add_DragDrop($onDragDrop)

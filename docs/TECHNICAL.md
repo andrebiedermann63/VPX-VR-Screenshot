@@ -11,7 +11,8 @@ How VPX VR Screenshot works inside, the decisions behind it and the pitfalls fou
 | Starters | `src/launcher/` → `Setup.exe`, `Capture.exe` | Small C programs with the icons and an `asInvoker` manifest. `Setup.exe` starts `Setup.ps1` hidden (a dropped table is passed on as `-Table`), `Capture.exe` runs `Capture-Tables.ps1` in its console with all parameters and waits for a key at the end. Both use Windows PowerShell from the system folder. The `.bat` files do the same. |
 | Self test | `src/selftest.cpp` → `runtime/SelfTest.exe` | Loads the DLL directly (`xrNegotiateLoaderRuntimeInterface`) and replays the VPX call sequence with a real D3D11 device. `/video` and `/ogv` test the encoders, `/nopause` skips the final key press. |
 | Batch | `dist/Capture-Tables.ps1`, `Capture.exe` / `Capture.bat`, `Tune.bat` | Loops over the tables, starts VPX with the environment variables, handles timeout, skip-existing, orphan deletion, helper programs and script error dialogs. Backs up and restores the VPX settings. Tune mode = periodic pictures without exit. |
-| Settings window | `dist/Setup.ps1`, `Setup.exe` / `Setup.bat`, `dist/lang/*.psd1` | WinForms (Windows PowerShell 5.1), tabs Getting started / Camera / Capture / Video / Batch, live preview. Saves immediately. Localized (English default, German). |
+| VPX variants | `dist/VpxVariants.ps1` | Shared by Setup and batch: variants A-D (program, type, options, settings file), automatic settings file, table list (CSV) reader, variant of a table. |
+| Settings window | `dist/Setup.ps1`, `Setup.exe` / `Setup.bat`, `dist/lang/*.psd1` | WinForms (Windows PowerShell 5.1), tabs Getting started / Camera / Capture / Video / VPX / Batch, live preview. Saves immediately. Localized (English default, German). |
 | Settings | `runtime/vpxcapture.ini` (camera, picture, timing, keys), `Capture-Settings.ini` (paths, batch options, language), `Camera-Presets.ini` (saved camera positions) | Read and written with the Win32 profile API. The runtime ini is re-read every 0.5 s while VPX runs. |
 
 ## Runtime sequence (one VPX session)
@@ -45,13 +46,25 @@ After the alignment the camera is placed at −`OrbitDegrees`; after `Delay` and
 
 ## Batch details
 
-- **Settings backup.** The VPX settings (`%APPDATA%\VPinballX\VPinballX.ini` for 10.8, `%APPDATA%\VPinballX\10.8\VPinballX.ini` for 10.8.1, and the one in the VPX folder) are backed up before each table and restored afterwards. A leftover `*.vpxcapture-backup` from an interrupted run is restored first.
-- **Fixed VR table height/size.** VPX 10.8 saves `[PlayerVR] Slope, Orientation, TableX/Y/Z` when it exits; the alignment only resets TableX/Y/Orientation, so TableZ (table up/down) and the scale keys survive. The batch stores a reference in `Capture-Settings.ini`, section `[VRReference_<version>]` (10.8: `PlayerVR.TableZ, Slope, ScaleToFixedWidth, ScaleAbsolute, ScaleRelative`; 10.8.1: `PlayerVR.TableZ`, `Player.LockbarWidth, LockbarHeight`), and writes it into the VPX ini before every capture. Off with `[Optionen] FixVrTable = 0`.
+- **VPX variants A-D** (since 20, `VpxVariants.ps1`). Keys in `[Pfade]`: variant A keeps the old names (`VpxLabel`, `VpxExe`, `VpxVersion`, `VpxArguments`, `VpxIni`), B-D add `_B`/`_C`/`_D`. `VpxVersion` is the **type**, and the type decides everything version-specific:
+
+  | Type | Keys sent with | Default options | Settings file (automatic) | Fixed VR keys |
+  |---|---|---|---|---|
+  | `10.8` (GL, OpenComposite) | SendInput (DirectInput) | `-minimized -play` | `%APPDATA%\VPinballX\VPinballX.ini` | TableZ, Slope, Scale… |
+  | `10.8.1` (BGFX) | PostMessage | `-play` | `%APPDATA%\VPinballX\10.8\VPinballX.ini` | TableZ, LockbarWidth/Height |
+  | `10.9` (BGFX, **untested**) | PostMessage + environment `SDL_WINDOWS_RAW_KEYBOARD=0` | `-play` | `%APPDATA%\VPinballX\10.9\VPinballX.ini` | RoomOffsetZ, TableOffsetY/Z, SeatedTilt, OverrideLockbarWidth/Height, LockbarWidth/Height, ScreenPlayerX/Y |
+
+  VPX 10.9 reads the keyboard with SDL raw input by default (`Input.RawKeyboard`, `src/core/player.cpp`); raw input does not see posted `WM_KEYDOWN`. The environment variable `SDL_WINDOWS_RAW_KEYBOARD=0` (documented there as override) switches it to window messages, only for the VPX started by the batch. In 10.9 *Align VR view* (`VRDevice::RecenterRoom`) sets `RoomOffsetX/Y` and `RoomYaw` from the head pose plus `Player.ScreenPlayerX/Y`; `RoomOffsetZ` and the table offsets stay, hence the fixed keys above.
+  Automatic settings file: the `%APPDATA%` path of the type, then `VPinballX.ini` in the program folder; `VpxIni` overrides it. A variant is usable only if program **and** settings file exist (`Problem`: `no-program`, `exe-missing`, `ini-missing`).
+- **Table list** (`TablesCsv`, only read): `;`-separated, UTF-8 with/without BOM or ANSI (Windows-1252, chosen when the bytes are not valid UTF-8), quotes with doubled `"`, line breaks inside quotes allowed. Columns found by header name, case-insensitive: `Filename` (required), `VPX` (optional). A table is matched by its file name (without folder, case-insensitive); a name listed twice: the first line wins (logged). Empty `VPX` or table not in the list = A; without a list all tables are A. Unknown letters are skipped, never captured with A.
+- **Order and filter.** The tables are sorted by variant (A, B, C, D, unknown last), then by path. `-Variant C` / `[Optionen] VariantFilter` keeps only one variant; a single table (`-Table`, preview) is never filtered.
+- **Settings backup.** The settings files of all variants used in the run (plus `VPinballX.ini` in their program folders) are backed up before the first table and restored at the end. A leftover `*.vpxcapture-backup` from an interrupted run is restored first, also for variants not used in this run.
+- **Fixed VR table height/size.** VPX 10.8 saves `[PlayerVR] Slope, Orientation, TableX/Y/Z` when it exits; the alignment only resets TableX/Y/Orientation, so TableZ (table up/down) and the scale keys survive. The batch stores a reference per VPX type in `Capture-Settings.ini`, section `[VRReference_<type>]` (10.8: `PlayerVR.TableZ, Slope, ScaleToFixedWidth, ScaleAbsolute, ScaleRelative`; 10.8.1: `PlayerVR.TableZ`, `Player.LockbarWidth, LockbarHeight`; 10.9: see the table above, section `[VRFixed_10.9]` with the VPX defaults, never taken from the VPX settings, so 10.9 pictures do not depend on sessions with the real headset; for the other types, keys missing in the reference are taken from the VPX settings), and writes it into the settings file of a variant before its first table (only that file). Off with `[Optionen] FixVrTable = 0`.
 - **Window watcher.** The windows of the started VPX process are enumerated every 0.5 s. If `Visual Pinball Player` was seen and has been gone for 3 s while VPX still runs (back in the editor), VPX is closed (`CloseMainWindow`, after 8 s `Stop-Process`).
 - **Script error dialogs.** A `Script Runtime Error` window or a `VBScript` message box of the VPX process that stays open for `ErrorDialogWait` seconds (default 10) ends the table with status `script-error`.
 - **Helper programs** (`CloseAfterTable`, default `B2SBackglassServerEXE, PinUpDisplay, PinUpPlayer`, matched as name prefixes): leftovers are ended once at batch start (PinUP programs are left alone while `PinUpMenu`, the Popper frontend, runs); instances that still run after that are protected. After each table: 3 s grace, then all unprotected instances are ended; before each table and 5 s after the last one again. `taskkill /T /F` as fallback; `STILL RUNNING` in the log means the program runs elevated.
 - **Not elevated.** The OpenXR loader ignores `XR_RUNTIME_JSON` for elevated processes (OpenComposite then fails with `XR_ERROR_FORM_FACTOR_UNAVAILABLE`), so the batch refuses to run as administrator and Setup shows a warning.
-- **Logs:** `capture-log.csv` (one line per table), `capture-batch.log` (start options, window titles, how VPX ended), `vpxcapture-runtime.log` (runtime details, focus).
+- **Logs:** `capture-log.csv` (one line per table; `skipped-variant` for tables skipped because of their variant), `capture-batch.log` (all variants at the start, per table variant/type/key method/settings file and the command, window titles, how VPX ended, at the end the summary of skipped tables with reasons), `vpxcapture-runtime.log` (runtime details, focus).
 
 ### Environment variables (batch → runtime)
 
@@ -107,12 +120,23 @@ x86_64-w64-mingw32-clang -O2 -Wall -static -municode launcher.c ../../obj/captur
 
 The DLL imports only system DLLs that exist on every Windows edition (check with `llvm-objdump -p`). `third_party/libogg/include/ogg/config_types.h` is hand-written for this build.
 
+## Releases
+
+Built and published by GitHub Actions, `.github/workflows/release.yml` (runs on `windows-latest`):
+
+- **Trigger:** a push to `main` that changes `dist/VERSION.txt`, `RELEASE-NOTES.md` or the workflow file, or by hand (*Actions → Release → Run workflow*; the option *Only build* gives the zip as a download without publishing).
+- **Gate:** the version is read from `dist/VERSION.txt` (the only place of the version number; the starters get it through `-DVPX_VERSION`). Published only if the release `vNN` does not exist yet **and** the first line of `RELEASE-NOTES.md` is exactly `<!-- VPX-VR-Screenshot NN -->`; otherwise the run ends quietly.
+- **Build:** llvm-mingw 20241119 (ucrt) from its GitHub release, cached; commands in `release/build.sh` (also usable on Linux). A step checks that the binaries only need Windows system DLLs. `SelfTest.exe` (PNG and OGV) runs with the software renderer of the machine; a failure there is only a warning.
+- **Zip:** `VPX-VR-Screenshot-NN-Windows.zip`, top folder `VPX-VR-Screenshot`: all files of `dist` that are in the repository (`*.example.*` under their real names), the four built programs, `LICENSE`, `THIRD-PARTY-NOTICES.txt` and `release/README.txt` with the version; Windows line endings for text files. The run stops if a file is missing or something personal (`Camera-Presets.ini`, logs, screenshots) would be in it.
+- **Release:** tag `vNN` on the pushed commit, title "VPX VR Screenshot NN", text = `RELEASE-NOTES.md` without its first line, marked as latest.
+
 ## Testing
 
 - `Capture-Tables.ps1` can be tested with PowerShell 7 and a fake VPX executable that writes `$VPXCAPTURE_OUT`; reading the settings uses kernel32, so that part needs Windows.
 - `Setup.ps1` can only be syntax-checked off Windows (`[System.Management.Automation.Language.Parser]::ParseFile`).
 - `theora_writer.h` is portable and can be tested natively with the same libtheora sources.
-- Real tests: VPX 10.8.1 BGFX and VPX 10.8 GL with OpenComposite on Windows 11.
+- The variant logic (table list, skipping, filter, backups, VR reference per type) was tested with PowerShell 7 on Linux, a managed stand-in for the kernel32 profile functions and fake VPX programs that log their command line and key method.
+- Real tests: VPX 10.8.1 BGFX and VPX 10.8 GL with OpenComposite on Windows 11. VPX 10.9: not tested yet (window titles, keys, settings keys).
 
 ## Reference
 

@@ -2,6 +2,27 @@
 
 Versions are whole numbers; Git tags are `v<number>`.
 
+## 22 – VPX 10.9 independent of the real headset (2026-12)
+
+- **Automatic releases:** GitHub builds and publishes the download (`.github/workflows/release.yml`, same llvm-mingw tool chain as before). The zip is now called `VPX-VR-Screenshot-NN-Windows.zip`. The default settings are in the repository as `dist/Capture-Settings.example.ini` and `dist/runtime/vpxcapture.example.ini`; the zip contains them under their real names.
+- The fixed VR values of VPX 10.9 (height, table offsets, seated tilt, lockbar size, player position) are now the **VPX defaults**, not values of a session with the real headset. They are kept in the new section `[VRFixed_10.9]` of `Capture-Settings.ini`; the camera values of the tool alone decide the view. *Take current values from VPX* (Camera tab) leaves 10.9 alone.
+
+## 21 – VPX 10.9: alignment and fixed VR position (2026-12)
+
+- **VPX 10.9 receives the keys:** 10.9 reads the keyboard through raw input by default, which ignores the key messages of the runtime, so *Align VR view* (and credits/start) never arrived and every table was seen from a different place. For variants of type 10.9 the tool now starts VPX with `SDL_WINDOWS_RAW_KEYBOARD=0` (an override documented in the VPX sources), only for the VPX it starts.
+- **Fixed VR position for 10.9:** in 10.9 *Align VR view* only sets the horizontal position and the direction. The height (`RoomOffsetZ`, keys 8/2), the table offsets, seated tilt, lockbar size and player position are now kept from the reference (`[VRReference_10.9]`), like `TableZ` for 10.8. Keys missing in an existing reference are taken from the VPX settings on the first run.
+
+## 20 – VPX variants A-D (2026-12)
+
+- **Several VPX programs:** up to four variants A-D (name, type, program, start options, settings file) on the new Setup tab **VPX**. Variant A keeps the old settings (`VpxExe`, `VpxVersion`, `VpxArguments`), so existing installations work unchanged.
+- **Table list:** a CSV file with the columns `Filename` and `VPX` (e.g. the `tables.csv` of the VPX VR Launcher) says which table uses which variant. It is only read. Empty or not listed = A; without a list all tables use A.
+- **Never the wrong program:** tables whose variant has no program, a missing program or settings file, or an unknown letter are skipped and listed at the end of the batch (`skipped-variant` in `capture-log.csv`, reason in `capture-batch.log`). The live preview does not start such a table either.
+- **Log:** variant, type, program, key method and settings file for every table.
+- **Filter by variant:** *Only tables of variant* (tab VPX) or `Capture.exe -Variant C`.
+- **Settings file per program:** found automatically (`%APPDATA%\VPinballX\<version>\VPinballX.ini`, then the program folder) or chosen by hand. Backup/restore and the fixed VR table height/size work per variant and VPX type.
+- **VPX 10.9** can be chosen as type (handled like 10.8.1 BGFX, settings in `%APPDATA%\VPinballX\10.9\`); not tested yet.
+- The VPX program, type and start options moved from the Batch tab to the tab VPX.
+
 ## 19 – first public release (2026-11)
 
 First version published on GitHub, under the MIT licence.
