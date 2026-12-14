@@ -162,6 +162,8 @@
     TableListNoVpx    = '{0} tables in the list, column VPX missing: all tables use variant A.'
     TableListInfo     = '{0} tables in the list: {1}'
     TableListInvalid  = 'unknown variant: {0}'
+    TableListProblem  = 'Table list: {0}'
+    TableListBadNames = '{0} line(s) with a Filename that is not allowed (ignored)'
     VariantFilter     = 'Only tables of variant'
     VariantFilterAll  = 'All variants'
     VariantFilterHint = 'E.g. after setting up a new VPX: only its tables, together with "Recreate existing pictures" (tab Batch).'

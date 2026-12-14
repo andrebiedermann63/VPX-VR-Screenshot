@@ -162,6 +162,8 @@
     TableListNoVpx    = '{0} Tische in der Liste, Spalte VPX fehlt: alle Tische nutzen Variante A.'
     TableListInfo     = '{0} Tische in der Liste: {1}'
     TableListInvalid  = 'unbekannte Variante: {0}'
+    TableListProblem  = 'Tischliste: {0}'
+    TableListBadNames = '{0} Zeile(n) mit unzulässigem Filename (ignoriert)'
     VariantFilter     = 'Nur Tische der Variante'
     VariantFilterAll  = 'Alle Varianten'
     VariantFilterHint = 'Z. B. nach dem Einrichten eines neuen VPX: nur dessen Tische, zusammen mit „Vorhandene Bilder neu erstellen“ (Tab Batch).'

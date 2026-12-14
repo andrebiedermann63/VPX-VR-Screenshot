@@ -75,8 +75,11 @@ function Get-TableVariantInfo([string]$tablePath) {
         if (-not (Test-Path -LiteralPath $csvPath -PathType Leaf)) { return @{ Why = ((T 'TableListMissing') -f $csvPath); Variant = $null } }
         try { $csv = Read-TablesCsv $csvPath } catch { return @{ Why = ((T 'TableListError') -f $_.Exception.Message); Variant = $null } }
     }
-    $rv = Resolve-TableVariant $csv ([IO.Path]::GetFileName($tablePath))
-    if (-not $rv.Letter) { return @{ Why = ((T 'VariantUnknown') -f $rv.Raw); Variant = $null } }
+    $rv = Resolve-TableVariant $csv (Get-TableRelPath (Read-Ini 'settings' 'Pfade' 'TablesDir' '') $tablePath)
+    if (-not $rv.Letter) {
+        if ($rv.Raw) { return @{ Why = ((T 'VariantUnknown') -f $rv.Raw); Variant = $null } }
+        return @{ Why = ((T 'TableListProblem') -f $rv.Why); Variant = $null }
+    }
     $v = (Get-SetupVariants)[$rv.Letter]
     $why = ''
     if ($v.Problem -eq 'no-program') { $why = (T 'VariantNoProgram') -f $v.Letter }
@@ -772,10 +775,10 @@ function Update-CsvState {
     if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $lblCsv.Text = (T 'TableListMissing') -f $p; $lblCsv.ForeColor = [Drawing.Color]::Firebrick; return }
     try {
         $csv = Read-TablesCsv $p
-        if (-not $csv.HasVpxColumn) { $lblCsv.Text = (T 'TableListNoVpx') -f $csv.Map.Count; return }
+        if (-not $csv.HasVpxColumn) { $lblCsv.Text = (T 'TableListNoVpx') -f $csv.Entries.Count; return }
         $counts = @{}
         $bad = @()
-        foreach ($raw in $csv.Map.Values) {
+        foreach ($raw in @($csv.Entries | ForEach-Object { $_.Var })) {
             $u = ([string]$raw).Trim().ToUpperInvariant()
             if ($u -eq '') { $u = 'A' }
             if ($VpxVariantLetters -contains $u) { if ($counts.ContainsKey($u)) { $counts[$u] = $counts[$u] + 1 } else { $counts[$u] = 1 } }
@@ -790,7 +793,8 @@ function Update-CsvState {
             $parts += $txt
         }
         if ($bad.Count -gt 0) { $parts += ((T 'TableListInvalid') -f (($bad | Select-Object -Unique) -join ', ')); $lblCsv.ForeColor = [Drawing.Color]::Firebrick }
-        $lblCsv.Text = (T 'TableListInfo') -f $csv.Map.Count, ($parts -join ', ')
+        if ($csv.Invalid.Count -gt 0) { $parts += ((T 'TableListBadNames') -f $csv.Invalid.Count); $lblCsv.ForeColor = [Drawing.Color]::Firebrick }
+        $lblCsv.Text = (T 'TableListInfo') -f $csv.Entries.Count, ($parts -join ', ')
     } catch {
         $lblCsv.Text = (T 'TableListError') -f $_.Exception.Message
         $lblCsv.ForeColor = [Drawing.Color]::Firebrick

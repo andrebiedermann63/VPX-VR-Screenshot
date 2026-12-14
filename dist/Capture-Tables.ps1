@@ -231,7 +231,7 @@ $tables = @()
 if ($Table) {
     $tables = @(Get-Item -LiteralPath $Table)
 } elseif ($TablesDir) {
-    $tables = @(Get-ChildItem -LiteralPath $TablesDir -Recurse -File -Filter '*.vpx' | Where-Object { $_.Name -like $Filter } | Sort-Object FullName)
+    $tables = @(Get-ChildItem -LiteralPath $TablesDir -Recurse -File -Filter '*.vpx' | Where-Object { $_.Name -like $Filter } | Sort-Object Name, FullName)
 } else {
     throw 'Please set a tables folder (TablesDir) or pass -Table.'
 }
@@ -240,9 +240,27 @@ if ($tables.Count -eq 0) { throw 'No .vpx files found.' }
 
 # Variant of every table (table list, column VPX; empty or not in the list = A), filter, order A-D
 $jobs = @()
+# Path relative to the tables folder ("Folder\Table.vpx" for one folder per table); also for -Table
+$relBase = if ($TablesDir) { $TablesDir } else { CfgValue 'TablesDir' }
 foreach ($t in $tables) {
-    $rv = Resolve-TableVariant $script:csv $t.Name
-    $jobs += [pscustomobject]@{ Table = $t; Letter = $rv.Letter; Raw = $rv.Raw; NotInList = $rv.NotInList }
+    $rel = Get-TableRelPath $relBase $t.FullName
+    $rv = Resolve-TableVariant $script:csv $rel
+    $jobs += [pscustomobject]@{ Table = $t; Rel = $rel; Letter = $rv.Letter; Raw = $rv.Raw; NotInList = $rv.NotInList; Why = $rv.Why; Note = $rv.Note }
+}
+# Lines of the table list that cannot be used: Filename not allowed, or no .vpx at that place
+$csvInvalid = @(); $csvMissing = @()
+if ($script:csv) {
+    $csvInvalid = @($script:csv.Invalid)
+    if ($TablesDir -and -not $Table -and $Filter -eq '*') {
+        # A line without a folder is found in any folder; a line with a folder only at that place
+        $foundLeaf = @{}
+        foreach ($t in $tables) { $foundLeaf[$t.Name.ToLowerInvariant()] = $true }
+        foreach ($e in $script:csv.Entries) {
+            if ($e.Folder) { $there = Test-Path -LiteralPath (Join-Path $TablesDir $e.Rel) -PathType Leaf }
+            else { $there = $foundLeaf.ContainsKey($e.Leaf.ToLowerInvariant()) }
+            if (-not $there) { $csvMissing += $e }
+        }
+    }
 }
 if ($Variant) {
     $before = $jobs.Count
@@ -251,7 +269,12 @@ if ($Variant) {
     if ($jobs.Count -eq 0) { Write-Host "No tables with VPX variant $Variant." -ForegroundColor Yellow; return }
 }
 $letterOrder = @{ 'A' = 0; 'B' = 1; 'C' = 2; 'D' = 3 }
-$jobs = @($jobs | Sort-Object @{ Expression = { if ($letterOrder.ContainsKey($_.Letter)) { $letterOrder[$_.Letter] } else { 9 } } }, @{ Expression = { $_.Table.FullName } })
+$jobs = @($jobs | Sort-Object @{ Expression = { if ($letterOrder.ContainsKey($_.Letter)) { $letterOrder[$_.Letter] } else { 9 } } }, @{ Expression = { $_.Table.Name } }, @{ Expression = { $_.Table.FullName } })
+# The picture is named after the file name only: the same name in two folders gives the same picture
+$dupNames = @($jobs | Group-Object { $_.Table.BaseName.ToLowerInvariant() } | Where-Object { $_.Count -gt 1 })
+foreach ($g in $dupNames) {
+    Write-Host ("Same table name in several folders, only one picture: {0}" -f (($g.Group | ForEach-Object { $_.Rel }) -join ' | ')) -ForegroundColor Yellow
+}
 $usedLetters = @($jobs | Where-Object { $_.Letter } | ForEach-Object { $_.Letter } | Select-Object -Unique)
 $notInList = @($jobs | Where-Object { $_.NotInList }).Count
 foreach ($l in $usedLetters) {
@@ -577,6 +600,8 @@ foreach ($l in $VpxVariantLetters) {
 if ($script:csv) {
     Write-BatchLog ("    Table list: {0} ({1} rows, column VPX {2})" -f $TablesCsv, $script:csv.Rows, $(if ($script:csv.HasVpxColumn) { 'found' } else { 'missing: all tables use variant A' }))
     if ($script:csv.Duplicates.Count -gt 0) { Write-BatchLog ("    Table list: file names listed more than once (first line used): {0}" -f (($script:csv.Duplicates | Select-Object -Unique) -join ', ')) }
+    foreach ($e in $csvInvalid) { Write-BatchLog ("    Table list: Filename not allowed, line ignored: {0} ({1})" -f $e.Filename, $e.Reason) }
+    foreach ($e in $csvMissing) { Write-BatchLog ("    Table list: no .vpx at {0}" -f (Join-Path $TablesDir $e.Rel)) }
 } else {
     Write-BatchLog '    No table list: all tables use variant A'
 }
@@ -617,7 +642,7 @@ foreach ($job in $jobs) {
     $n++
     # VPX variant of this table: never captured with another program
     $v = $null; $why = ''
-    if (-not $job.Letter) { $why = "unknown VPX variant '$($job.Raw)' (use A, B, C or D)" }
+    if (-not $job.Letter) { $why = $job.Why }
     else {
         $v = $script:variants[$job.Letter]
         switch ($v.Problem) {
@@ -663,12 +688,18 @@ foreach ($job in $jobs) {
     $vpxArgs += $baseArgs
     $vpxArgs += ('"{0}"' -f $t.FullName)
     Write-BatchLog ("[{0}/{1}] {2}" -f $n, $jobs.Count, $t.Name)
+    if ($job.Rel -and $job.Rel -ne $t.Name) { Write-BatchLog ("  Folder: {0}" -f (Split-Path -Parent $t.FullName)) }
+    if ($job.Note) { Write-BatchLog ("  Table list: {0}" -f $job.Note) }
     Write-BatchLog ("  VPX variant {0}{1} | type {2}{3} | key method {4}{5} | settings {6}" -f (Get-VariantName $v), $(if ($job.NotInList) { ' (not in the table list)' } else { '' }), $v.Kind, $(if (Test-VpxKindUntested $v.Kind) { ' (untested)' } else { '' }), $env:VPXCAPTURE_KEYMETHOD, $(if ($envText) { ' | ' + $envText } else { '' }), $v.Ini)
     Write-BatchLog ("  Command: `"{0}`" {1}" -f $v.Exe, ($vpxArgs -join ' '))
     # Programs that appeared late after the previous table (or survived it) are ended before the next one
     Close-Helpers 0 'Left over from the previous table'
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process -FilePath $v.Exe -ArgumentList $vpxArgs -WorkingDirectory (Split-Path -Parent $v.Exe) -PassThru
+    # Newer VPX builds (10.9) attach to the console of the program that started them and write their log there,
+    # unless standard output and error are redirected: they go to two files in the log folder (last table only)
+    $vpxOut = Join-Path $LogDir 'vpx-output.log'
+    $vpxErr = Join-Path $LogDir 'vpx-errors.log'
+    $p = Start-Process -FilePath $v.Exe -ArgumentList $vpxArgs -WorkingDirectory (Split-Path -Parent $v.Exe) -PassThru -RedirectStandardOutput $vpxOut -RedirectStandardError $vpxErr
     $null = $p.Handle  # needed so ExitCode is available later (PowerShell 5.1)
 
     if ($Tune) {
@@ -709,6 +740,12 @@ Write-Host ''
 $picWhere = if ($PicturesInTablesFolder) { 'the tables folder (next to each table)' } else { $OutDir }
 Write-Host ("Done: {0} ok, {1} failed, {2} skipped (picture exists). Pictures in {3}" -f $ok, $failed, $skipped, $picWhere) -ForegroundColor Green
 Write-BatchLog ("=== Done: {0} ok, {1} failed, {2} skipped (picture exists), {3} skipped (VPX variant)" -f $ok, $failed, $skipped, $skippedVariant.Count)
+foreach ($g in $dupNames) { Write-BatchLog ("    Same table name in several folders, only one picture: {0}" -f (($g.Group | ForEach-Object { $_.Rel }) -join ' | ')) }
+if ($csvInvalid.Count -gt 0 -or $csvMissing.Count -gt 0) {
+    $msg = "Table list: {0} line(s) with a Filename that is not allowed, {1} line(s) without a .vpx at that place (details in capture-batch.log)." -f $csvInvalid.Count, $csvMissing.Count
+    Write-Host $msg -ForegroundColor DarkYellow
+    Write-BatchLog "    $msg"
+}
 if ($notInList -gt 0) {
     $msg = "{0} table(s) are not in the table list and used variant A." -f $notInList
     Write-Host $msg -ForegroundColor DarkYellow
@@ -716,7 +753,7 @@ if ($notInList -gt 0) {
 }
 if ($skippedVariant.Count -gt 0) {
     $parts = @($skippedVariant | Group-Object Reason | ForEach-Object { '{0} ({1})' -f $_.Name, $_.Count })
-    $msg = "Skipped because of the VPX variant: {0} table(s) - {1}" -f $skippedVariant.Count, ($parts -join '; ')
+    $msg = "Skipped because of the VPX variant or the table list: {0} table(s) - {1}" -f $skippedVariant.Count, ($parts -join '; ')
     Write-Host ''
     Write-Host $msg -ForegroundColor Yellow
     Write-BatchLog "    $msg"

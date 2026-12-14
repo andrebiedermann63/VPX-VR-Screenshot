@@ -1,6 +1,6 @@
 # VPX VR Screenshot – virtuelles Headset für Visual Pinball X 10.8 / 10.8.1
 
-**Version 22** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
+**Version 24** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
 
 Erstellt automatisch für viele Tische ein Bild aus der VR-Ansicht (Raum, Gehäuse, Spielfeld und Backbox), immer aus derselben Kameraposition, im Hochformat 2:3 (oder 9:16).
 
@@ -137,7 +137,7 @@ Das Tool funktioniert auch mit VPX **10.8** (`VPinballX_GL64.exe`). VPX 10.8 spr
 Brauchen manche Tische ein anderes VPX-Programm (z. B. 10.8 GL für die meisten, 10.9 für einige), startet das Tool für jeden Tisch das richtige. Es funktioniert eigenständig, ohne den VPX VR Launcher.
 
 1. Setup, Tab **VPX**: bis zu vier Programme **A-D** eintragen. Für jedes: einen Namen (nur für die Logs), die **Art** (`10.8 (GL, OpenComposite)`, `10.8.1 (BGFX)` oder `10.9 (BGFX, ungetestet)`), das Programm, die Startoptionen und die **Einstellungsdatei** dieses VPX. Bleibt die Einstellungsdatei leer, wird sie automatisch gesucht (`%APPDATA%\VPinballX\<Version>\VPinballX.ini`, dann der Programmordner); die Zeile darunter zeigt, welche Datei verwendet wird, grün, wenn alles passt.
-2. **Tischliste:** eine CSV-Datei mit den Spalten `Filename` und `VPX` (A-D), Trennzeichen `;`, z. B. die `tables.csv` des VPX VR Launchers. Sie wird nur gelesen, nie geändert. Tische mit leerem Feld `VPX` und Tische, die nicht in der Liste stehen, nutzen **A**. Ohne Tischliste nutzen alle Tische A, genau wie bisher.
+2. **Tischliste:** eine CSV-Datei mit den Spalten `Filename` und `VPX` (A-D), Trennzeichen `;`, z. B. die `tables.csv` des VPX VR Launchers. Sie wird nur gelesen, nie geändert. `Filename` ist die Tischdatei, oder ein Ordner und die Tischdatei bei einem Ordner pro Tisch (`Checkpoint (Data East 1991)\Checkpoint (Data East 1991)2.1.vpx`, `\` oder `/`), immer relativ zum Tischordner. Das Bild heisst trotzdem nur wie die Tischdatei und liegt im Bildordner. Zeilen mit absolutem Pfad, `..` oder tieferen Ordnern werden ignoriert und im Log genannt. Tische mit leerem Feld `VPX` und Tische, die nicht in der Liste stehen, nutzen **A**. Ohne Tischliste nutzen alle Tische A, genau wie bisher.
 3. **Nur Tische der Variante:** nimmt nur die Tische einer Variante auf, z. B. nach dem Einrichten eines neuen VPX zusammen mit *Vorhandene Bilder neu erstellen*. Kommandozeile: `Capture.exe -Variant C`.
 
 Ein Tisch wird **nie mit einem anderen Programm** aufgenommen als dem seiner Variante. Hat seine Variante kein Programm, fehlt das Programm oder seine Einstellungsdatei, oder ist der Buchstabe unbekannt, wird der Tisch übersprungen; am Ende des Batches stehen diese Tische mit Grund (auch in `capture-batch.log`, Status `skipped-variant` in `capture-log.csv`). `capture-batch.log` zeigt für jeden Tisch Variante, Art und Programm. Die VR-Tischhöhe und -größe (siehe oben) gelten je VPX-Art.

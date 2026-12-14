@@ -19,6 +19,8 @@ Every VR pinball collection needs pictures for the frontend or launcher, and tak
 
 The pictures are made for the **[VPX VR Launcher](https://github.com/andrebiedermann63/VPX-VR-Launcher)**: portrait 2:3, saved next to each table with the same name. They work just as well for PinUP Popper or any other frontend.
 
+> **New in version 24:** the **new folder structure of VPX 10.9 – one folder per table** – is supported. The table list may name the table as `Folder\Table.vpx`; the old form `Table.vpx` keeps working, and both can be mixed.
+
 <p align="center">
   <img src="docs/images/example-pictures.jpg" alt="Example pictures" width="900">
 </p>
@@ -39,16 +41,17 @@ The pictures are made for the **[VPX VR Launcher](https://github.com/andrebieder
 - **Robust** – hanging tables and script error dialogs are skipped, leftover PinUP and B2S programs are closed, and your VPX settings are restored afterwards.
 - **Independent of your headset settings** – moved the table up or down while playing? Table height and size are pinned for every capture, so the pictures stay the same.
 - **Several VPX versions** – up to four VPX programs (variants A-D, e.g. 10.8 GL and 10.9); a table list (e.g. the launcher's `tables.csv`) says which table uses which. A table is never captured with the wrong program: if its program is missing, it is skipped and listed.
+- **One folder per table (VPX 10.9)** – tables in their own folders (`Tables\Checkpoint (Data East 1991)\Checkpoint (Data East 1991)2.1.vpx`) are found, and the table list may contain `Folder\Table.vpx`. The picture is still named after the table file only, e.g. `Checkpoint (Data East 1991)2.1.png`.
 - **English and German** – settings window in both languages, window size Normal / Large / Double.
 
 ## Requirements
 
 - Windows 10 or 11, 64-bit, a DirectX 11 graphics card
-- [Visual Pinball X](https://github.com/vpinball/vpinball) **10.8.1** (`VPinballX_BGFX64.exe`, Direct3D 11 backend) or **10.8** (`VPinballX_GL64.exe` with [OpenComposite](https://gitlab.com/znixian/OpenOVR))
+- [Visual Pinball X](https://github.com/vpinball/vpinball) **10.9**, **10.8.1** (`VPinballX_BGFX64.exe`, Direct3D 11 backend) or **10.8** (`VPinballX_GL64.exe` with [OpenComposite](https://gitlab.com/znixian/OpenOVR))
 - VR enabled in VPX (*Enable VR* = Enabled or Autodetect)
 - No VR headset is needed for the captures
 
-Tested with VPX 10.8 (GL, OpenComposite) and VPX 10.8.1 (BGFX) on Windows 11 with an RTX 4090. VPX 10.9 can be set up as a variant but is not tested yet.
+Tested with VPX 10.8 (GL, OpenComposite) and VPX 10.8.1 (BGFX) on Windows 11 with an RTX 4090. VPX 10.9 (BGFX) works as a variant and with one folder per table; its support is new and still marked *untested* in the settings window.
 
 ## Installation
 

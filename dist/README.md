@@ -1,6 +1,6 @@
 # VPX VR Screenshot
 
-**Version 22** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
+**Version 24** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
 
 Automatically creates one picture per Visual Pinball X table, as it looks in VR: room, cabinet, playfield and backglass. Every picture is taken from the same camera position, in portrait format (2:3 or 9:16). A real VR headset is **not** needed.
 
@@ -142,7 +142,7 @@ The tool also works with VPX **10.8** (`VPinballX_GL64.exe`). VPX 10.8 speaks Op
 If some tables need another VPX program (e.g. 10.8 GL for most tables, 10.9 for a few), the tool can start the right one for every table. It works on its own, without the VPX VR Launcher.
 
 1. Setup, tab **VPX**: fill in up to four programs **A-D**. For each: a name (only for the logs), the **type** (`10.8 (GL, OpenComposite)`, `10.8.1 (BGFX)` or `10.9 (BGFX, untested)`), the program, the start options and the **settings file** of this VPX. Leave the settings file empty and it is found automatically (`%APPDATA%\VPinballX\<version>\VPinballX.ini`, then the program folder); the line below shows which file is used, in green when everything is fine.
-2. **Table list:** a CSV file with the columns `Filename` and `VPX` (A-D), separated by `;`, e.g. the `tables.csv` of the VPX VR Launcher. It is only read, never changed. Tables with an empty `VPX` field, and tables that are not in the list, use **A**. Without a table list all tables use A, exactly as before.
+2. **Table list:** a CSV file with the columns `Filename` and `VPX` (A-D), separated by `;`, e.g. the `tables.csv` of the VPX VR Launcher. It is only read, never changed. `Filename` is the table file, or one folder and the table file for one folder per table (`Checkpoint (Data East 1991)\Checkpoint (Data East 1991)2.1.vpx`, `\` or `/`), always relative to the tables folder. The picture is still named after the table file only and stays in the pictures folder. Lines with an absolute path, `..` or deeper folders are ignored and logged. Tables with an empty `VPX` field, and tables that are not in the list, use **A**. Without a table list all tables use A, exactly as before.
 3. **Only tables of variant:** captures only the tables of one variant, e.g. after setting up a new VPX together with *Recreate existing pictures*. Command line: `Capture.exe -Variant C`.
 
 A table is **never captured with another program** than the one of its variant. If its variant has no program, the program or its settings file does not exist, or the letter is unknown, the table is skipped; the end of the batch lists these tables with the reason (also in `capture-batch.log`, status `skipped-variant` in `capture-log.csv`). `capture-batch.log` shows for every table which variant, type and program were used. The VR table height and size (see above) are kept per VPX type.

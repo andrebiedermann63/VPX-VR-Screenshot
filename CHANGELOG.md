@@ -2,6 +2,17 @@
 
 Versions are whole numbers; Git tags are `v<number>`.
 
+## 24 – One folder per table (2026-12)
+
+(23 was a test version only.)
+
+- **Table list with folders:** the column `Filename` may now contain one folder, `Folder\Table.vpx` (one folder per table, as in VPX 10.9). `/` works too. It is always relative to the tables folder. The old form `Table.vpx` still works and is found in any folder.
+- The picture keeps the file name of the table without folder and without `.vpx` (e.g. `Checkpoint (Data East 1991)2.1.png`) and stays in the pictures folder. Display, order and logs use the file name without folder.
+- If a folder was renamed and the list still has the old name, the table is found by its file name (when that name is in the list only once) and the log says so.
+- Lines with an absolute path, `..` or more than one folder level are ignored; a table with that file name is skipped. Lines whose `.vpx` is not there are listed in `capture-batch.log`. Nothing stops the batch.
+- The same table name in two folders gives only one picture: a warning is shown and logged.
+- **No VPX messages in the batch window:** newer VPX 10.9 builds write their log into the window of the program that started them (warnings and many empty lines). The batch now sends this output to `vpx-output.log` and `vpx-errors.log` in the log folder (last table only).
+
 ## 22 – VPX 10.9 independent of the real headset (2026-12)
 
 - **Automatic releases:** GitHub builds and publishes the download (`.github/workflows/release.yml`, same llvm-mingw tool chain as before). The zip is now called `VPX-VR-Screenshot-NN-Windows.zip`. The default settings are in the repository as `dist/Capture-Settings.example.ini` and `dist/runtime/vpxcapture.example.ini`; the zip contains them under their real names.

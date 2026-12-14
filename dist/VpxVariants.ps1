@@ -189,10 +189,43 @@ function ConvertFrom-SemicolonCsv([string]$text) {
     return ,$records
 }
 
+# Filename of the table list: "Table.vpx" or "Folder\Table.vpx" (one folder per table, VPX 10.9 style),
+# always relative to the tables folder; "\" or "/". Returns Rel (with "\"), Leaf, Folder and Error ('' = fine).
+function ConvertTo-TableRelPath([string]$fileName) {
+    $fn = $fileName.Trim().Replace('/', '\')
+    $res = [pscustomobject]@{ Rel = $fn; Leaf = ''; Folder = ''; Error = '' }
+    if ($fn -match '^[A-Za-z]:' -or $fn.StartsWith('\') -or $fn.Contains(':')) { $res.Error = 'absolute path'; return $res }
+    $parts = $fn.Split('\')
+    foreach ($p in $parts) {
+        if ($p.Trim() -eq '..' -or $p.Trim() -eq '.') { $res.Error = "'..' or '.' in the path"; return $res }
+        if ($p.Trim() -eq '') { $res.Error = 'empty folder or file name'; return $res }
+    }
+    if ($parts.Count -gt 2) { $res.Error = 'more than one folder level'; return $res }
+    $res.Leaf = $parts[$parts.Count - 1].Trim()
+    if ($parts.Count -eq 2) { $res.Folder = $parts[0].Trim() }
+    $res.Rel = if ($res.Folder) { $res.Folder + '\' + $res.Leaf } else { $res.Leaf }
+    return $res
+}
+
+# Path of a table relative to the tables folder, with "\" (file name only if outside the folder or no folder)
+function Get-TableRelPath([string]$tablesDir, [string]$fullPath) {
+    $full = $fullPath.Replace('/', '\')
+    if ($tablesDir) {
+        $base = $tablesDir.Replace('/', '\').TrimEnd('\') + '\'
+        if ($full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { return $full.Substring($base.Length) }
+    }
+    return $full.Substring($full.LastIndexOf('\') + 1)
+}
+
 function Read-TablesCsv([string]$path) {
     $text = Read-TextAuto $path
     $records = ConvertFrom-SemicolonCsv $text
-    $map = @{}
+    $map = @{}          # "folder\file.vpx" or "file.vpx" (lower case) -> entry
+    $leafOld = @{}      # file name -> entry, lines without a folder (old form: match in any folder)
+    $leafFolder = @{}   # file name -> entries with a folder (used when the folder was renamed)
+    $invalidLeaf = @{}  # file name -> reason, lines with a Filename that is not allowed
+    $entries = @()
+    $invalid = @()
     $dups = @()
     $header = $null
     $fileCol = -1; $vpxCol = -1; $rows = 0
@@ -212,27 +245,56 @@ function Read-TablesCsv([string]$path) {
         if ($fileCol -ge $r.Count) { continue }
         $fn = $r[$fileCol].Trim()
         if (-not $fn) { continue }
-        $leaf = $fn
-        try { $leaf = [IO.Path]::GetFileName($fn) } catch {}
-        $key = $leaf.ToLowerInvariant()
         $var = ''
         if ($vpxCol -ge 0 -and $vpxCol -lt $r.Count) { $var = $r[$vpxCol].Trim() }
         $rows++
-        if ($map.ContainsKey($key)) { $dups += $leaf; continue }   # first line wins
-        $map[$key] = $var
+        $rp = ConvertTo-TableRelPath $fn
+        if ($rp.Error) {
+            $invalid += [pscustomobject]@{ Filename = $fn; Reason = $rp.Error }
+            $leaf = $fn.Replace('/', '\'); $leaf = $leaf.Substring($leaf.LastIndexOf('\') + 1).Trim().ToLowerInvariant()
+            if ($leaf -and -not $invalidLeaf.ContainsKey($leaf)) { $invalidLeaf[$leaf] = "invalid Filename '$fn' in the table list ($($rp.Error))" }
+            continue
+        }
+        $key = $rp.Rel.ToLowerInvariant()
+        if ($map.ContainsKey($key)) { $dups += $rp.Rel; continue }   # first line wins
+        $entry = [pscustomobject]@{ Filename = $fn; Rel = $rp.Rel; Leaf = $rp.Leaf; Folder = $rp.Folder; Var = $var }
+        $map[$key] = $entry
+        $entries += $entry
+        $lk = $rp.Leaf.ToLowerInvariant()
+        if ($rp.Folder) {
+            if (-not $leafFolder.ContainsKey($lk)) { $leafFolder[$lk] = @() }
+            $leafFolder[$lk] += $entry
+        } elseif (-not $leafOld.ContainsKey($lk)) { $leafOld[$lk] = $entry }
     }
     if (-not $header) { throw "Table list is empty: $path" }
-    return [pscustomobject]@{ Map = $map; HasVpxColumn = ($vpxCol -ge 0); Rows = $rows; Duplicates = $dups }
+    return [pscustomobject]@{ Map = $map; Entries = $entries; LeafOld = $leafOld; LeafFolder = $leafFolder; InvalidLeaf = $invalidLeaf; Invalid = $invalid; HasVpxColumn = ($vpxCol -ge 0); Rows = $rows; Duplicates = $dups }
 }
 
-# Variant of one table. Returns Letter ('' if invalid), Raw (as written), NotInList
-function Resolve-TableVariant($csv, [string]$tableFileName) {
-    if (-not $csv) { return [pscustomobject]@{ Letter = 'A'; Raw = ''; NotInList = $false } }
-    $key = $tableFileName.ToLowerInvariant()
-    if (-not $csv.Map.ContainsKey($key)) { return [pscustomobject]@{ Letter = 'A'; Raw = ''; NotInList = $true } }
-    $raw = [string]$csv.Map[$key]
-    $u = $raw.Trim().ToUpperInvariant()
+# Variant of one table. $relPath = path relative to the tables folder ("Folder\Table.vpx" or "Table.vpx").
+# Order: exact path, line without folder with the same file name, the only line with this file name in another folder.
+# Returns Letter ('' = do not start), Raw (as written), NotInList, Why (reason when Letter is ''), Note (for the log)
+function Resolve-TableVariant($csv, [string]$relPath) {
+    $res = [pscustomobject]@{ Letter = 'A'; Raw = ''; NotInList = $false; Why = ''; Note = '' }
+    if (-not $csv) { return $res }
+    $rel = $relPath.Replace('/', '\')
+    $leaf = $rel.Substring($rel.LastIndexOf('\') + 1).ToLowerInvariant()
+    $entry = $null
+    if ($csv.Map.ContainsKey($rel.ToLowerInvariant())) { $entry = $csv.Map[$rel.ToLowerInvariant()] }
+    elseif ($csv.LeafOld.ContainsKey($leaf)) { $entry = $csv.LeafOld[$leaf] }
+    elseif ($csv.LeafFolder.ContainsKey($leaf) -and @($csv.LeafFolder[$leaf]).Count -eq 1) {
+        $entry = @($csv.LeafFolder[$leaf])[0]
+        if ($rel.Contains('\')) { $res.Note = "listed as '$($entry.Filename)' (other folder)" }
+    }
+    elseif ($csv.LeafFolder.ContainsKey($leaf)) {
+        $res.Letter = ''; $res.Why = "file name is in the table list several times with other folders, none is '$rel'"
+        return $res
+    }
+    elseif ($csv.InvalidLeaf.ContainsKey($leaf)) { $res.Letter = ''; $res.Why = $csv.InvalidLeaf[$leaf]; return $res }
+    else { $res.NotInList = $true; return $res }
+    $res.Raw = [string]$entry.Var
+    $u = $res.Raw.Trim().ToUpperInvariant()
     if ($u -eq '') { $u = 'A' }
-    if ($script:VpxVariantLetters -notcontains $u) { return [pscustomobject]@{ Letter = ''; Raw = $raw; NotInList = $false } }
-    return [pscustomobject]@{ Letter = $u; Raw = $raw; NotInList = $false }
+    if ($script:VpxVariantLetters -notcontains $u) { $res.Letter = ''; $res.Why = "unknown VPX variant '$($res.Raw)' (use A, B, C or D)"; return $res }
+    $res.Letter = $u
+    return $res
 }
