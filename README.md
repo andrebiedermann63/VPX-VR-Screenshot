@@ -30,6 +30,8 @@ The pictures are made for the **[VPX VR Launcher](https://github.com/andrebieder
   <br><i>The settings window: camera values, saved camera positions and the live preview.</i>
 </p>
 
+**Product sheet (PDF):** [English](docs/VPX-VR-Screenshot-Product-Sheet-EN.pdf) · [Deutsch](docs/VPX-VR-Screenshot-Produktblatt-DE.pdf)
+
 ## Features
 
 - **No headset needed** – a virtual OpenXR headset stands in for your real one, only for the VPX instances the tool starts. Your VR setup and your SteamVR/OpenXR selection stay untouched.
@@ -42,6 +44,7 @@ The pictures are made for the **[VPX VR Launcher](https://github.com/andrebieder
 - **Independent of your headset settings** – moved the table up or down while playing? Table height and size are pinned for every capture, so the pictures stay the same.
 - **Several VPX versions** – up to four VPX programs (variants A-D, e.g. 10.8 GL and 10.9); a table list (e.g. the launcher's `tables.csv`) says which table uses which. A table is never captured with the wrong program: if its program is missing, it is skipped and listed.
 - **One folder per table (VPX 10.9)** – tables in their own folders (`Tables\Checkpoint (Data East 1991)\Checkpoint (Data East 1991)2.1.vpx`) are found, and the table list may contain `Folder\Table.vpx`. The picture is still named after the table file only, e.g. `Checkpoint (Data East 1991)2.1.png`.
+- **Start files (.bat)** – a `<table>.bat` beside the table (e.g. Spike2Vpx for Stern SPIKE 2 tables) is started instead of VPX; the tool finds the VPX it starts, captures it and waits until the .bat has cleaned up (new in 28, tested with Stern SPIKE 2 tables of Spike2Vpx).
 - **English and German** – settings window in both languages, window size Normal / Large / Double.
 
 ## Requirements

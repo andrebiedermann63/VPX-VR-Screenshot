@@ -202,6 +202,7 @@ function ConvertTo-TableRelPath([string]$fileName) {
     }
     if ($parts.Count -gt 2) { $res.Error = 'more than one folder level'; return $res }
     $res.Leaf = $parts[$parts.Count - 1].Trim()
+    if (-not $res.Leaf.EndsWith('.vpx', [StringComparison]::OrdinalIgnoreCase)) { $res.Leaf += '.vpx' }   # the field itself stays as written
     if ($parts.Count -eq 2) { $res.Folder = $parts[0].Trim() }
     $res.Rel = if ($res.Folder) { $res.Folder + '\' + $res.Leaf } else { $res.Leaf }
     return $res

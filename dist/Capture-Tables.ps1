@@ -245,7 +245,10 @@ $relBase = if ($TablesDir) { $TablesDir } else { CfgValue 'TablesDir' }
 foreach ($t in $tables) {
     $rel = Get-TableRelPath $relBase $t.FullName
     $rv = Resolve-TableVariant $script:csv $rel
-    $jobs += [pscustomobject]@{ Table = $t; Rel = $rel; Letter = $rv.Letter; Raw = $rv.Raw; NotInList = $rv.NotInList; Why = $rv.Why; Note = $rv.Note }
+    # Start file: <table>.bat beside <table>.vpx is started instead of VPX
+    $bat = [IO.Path]::ChangeExtension($t.FullName, '.bat')
+    if (-not (Test-Path -LiteralPath $bat -PathType Leaf)) { $bat = '' }
+    $jobs += [pscustomobject]@{ Table = $t; Rel = $rel; Letter = $rv.Letter; Raw = $rv.Raw; NotInList = $rv.NotInList; Why = $rv.Why; Note = $rv.Note; Bat = $bat }
 }
 # Lines of the table list that cannot be used: Filename not allowed, or no .vpx at that place
 $csvInvalid = @(); $csvMissing = @()
@@ -491,6 +494,26 @@ public static class VpxCaptureWindows {
 # Waits for VPX. Safety net: if the table window ('Visual Pinball Player') was seen and has been gone for
 # 3 s while VPX still runs (VPX 10.8 went back to its editor), VPX is closed (CloseMainWindow, after 8 s
 # Stop-Process). Returns: exited, editor-closed, timeout.
+# VPX processes (for start files): every VPinball* program and the programs of the variants
+function Get-VpxProcesses {
+    $names = @('VPinball*')
+    foreach ($vv in $script:variants.Values) { if ($vv.Exe) { $names += [IO.Path]::GetFileNameWithoutExtension($vv.Exe) } }
+    @(Get-Process -Name ($names | Select-Object -Unique) -ErrorAction SilentlyContinue)
+}
+
+# After VPX ended: wait until the start file has cleaned up (emulator stopped, settings written back).
+# The start file is never ended by the tool. Returns $false if it still runs after $BatEndWait s.
+function Wait-StartFile($bat) {
+    $sw2 = [Diagnostics.Stopwatch]::StartNew()
+    if ($bat.WaitForExit($BatEndWait * 1000)) {
+        $code = $null; try { $code = $bat.ExitCode } catch {}
+        Write-BatchLog ("  Start file ended {0:N1} s after VPX (exit code {1})" -f $sw2.Elapsed.TotalSeconds, $code)
+        return $true
+    }
+    Write-BatchLog "  Start file still running $BatEndWait s after VPX"
+    return $false
+}
+
 function Wait-Vpx($proc, [int]$timeoutSec) {
     $start = Get-Date
     $lastTitles = ''
@@ -629,6 +652,20 @@ if ($Tune) { $env:VPXCAPTURE_TUNE = '1' } else { Remove-Item Env:VPXCAPTURE_TUNE
 # ---------------------------------------------------------------------------------------------
 $n = 0; $ok = 0; $failed = 0; $skipped = 0
 $skippedVariant = @()
+$batProblems = @()
+$script:stopReason = ''
+# Start files: how long to wait for their VPX, and for their end after VPX (they are never ended by the tool)
+$BatVpxWait = if (CfgValue 'StartFileVpxWait') { [int](CfgValue 'StartFileVpxWait') } else { 180 }
+$BatEndWait = if (CfgValue 'StartFileEndWait') { [int](CfgValue 'StartFileEndWait') } else { 120 }
+# Start files often boot an emulator whose game is not ready when VPX opens (e.g. Stern SPIKE 2: 'Updating node
+# board runtime' for about 20 s): coins and start come this many seconds later than for other tables
+$BatGameDelay = if ((CfgValue 'StartFileGameDelay') -match '^\d+$') { [int](CfgValue 'StartFileGameDelay') } else { 60 }
+function Get-RuntimeSeconds([string]$section, [string]$key, [double]$default) {
+    $x = ''; try { $x = [VpxCfgIni]::Get($section, $key, $runtimeIni) } catch {}
+    $d = 0.0
+    if ([double]::TryParse($x, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { return $d }
+    return $default
+}
 $script:cur = $null
 # Environment variables set per VPX type: remember the values from before the run
 $script:origEnv = @{}
@@ -668,7 +705,7 @@ foreach ($job in $jobs) {
     }
     if (-not $Tune -and (Test-Path -LiteralPath $out)) { Remove-Item -LiteralPath $out -Force }
     $env:VPXCAPTURE_OUT = $out
-    Write-Info ("[{0}/{1}] {2}   [VPX {3}]" -f $n, $jobs.Count, $t.Name, (Get-VariantName $v))
+    Write-Info ("[{0}/{1}] {2}   [VPX {3}]{4}" -f $n, $jobs.Count, $t.Name, (Get-VariantName $v), $(if ($job.Bat) { '   [start file]' } else { '' }))
     $script:cur = $v
     Set-VrReference $v
     $env:VPXCAPTURE_KEYMETHOD = Get-VpxKindKeyMethod $v.Kind
@@ -691,7 +728,7 @@ foreach ($job in $jobs) {
     if ($job.Rel -and $job.Rel -ne $t.Name) { Write-BatchLog ("  Folder: {0}" -f (Split-Path -Parent $t.FullName)) }
     if ($job.Note) { Write-BatchLog ("  Table list: {0}" -f $job.Note) }
     Write-BatchLog ("  VPX variant {0}{1} | type {2}{3} | key method {4}{5} | settings {6}" -f (Get-VariantName $v), $(if ($job.NotInList) { ' (not in the table list)' } else { '' }), $v.Kind, $(if (Test-VpxKindUntested $v.Kind) { ' (untested)' } else { '' }), $env:VPXCAPTURE_KEYMETHOD, $(if ($envText) { ' | ' + $envText } else { '' }), $v.Ini)
-    Write-BatchLog ("  Command: `"{0}`" {1}" -f $v.Exe, ($vpxArgs -join ' '))
+    if (-not $job.Bat) { Write-BatchLog ("  Command: `"{0}`" {1}" -f $v.Exe, ($vpxArgs -join ' ')) }
     # Programs that appeared late after the previous table (or survived it) are ended before the next one
     Close-Helpers 0 'Left over from the previous table'
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -699,14 +736,74 @@ foreach ($job in $jobs) {
     # unless standard output and error are redirected: they go to two files in the log folder (last table only)
     $vpxOut = Join-Path $LogDir 'vpx-output.log'
     $vpxErr = Join-Path $LogDir 'vpx-errors.log'
-    $p = Start-Process -FilePath $v.Exe -ArgumentList $vpxArgs -WorkingDirectory (Split-Path -Parent $v.Exe) -PassThru -RedirectStandardOutput $vpxOut -RedirectStandardError $vpxErr
-    $null = $p.Handle  # needed so ExitCode is available later (PowerShell 5.1)
+    $batProc = $null
+    # Later game start for start files (the runtime counts from the VR start in VPX)
+    Remove-Item Env:VPXCAPTURE_GAMESTART -ErrorAction SilentlyContinue
+    if ($Delay -gt 0) { $env:VPXCAPTURE_DELAY = "$Delay" } else { Remove-Item Env:VPXCAPTURE_DELAY -ErrorAction SilentlyContinue }
+    if ($job.Bat -and $BatGameDelay -gt 0) {
+        $gs = Get-RuntimeSeconds 'Game' 'StartAt' 12
+        $keys = ''; try { $keys = [VpxCfgIni]::Get('Game', 'KeySequence', $runtimeIni) } catch {}
+        if ($gs -gt 0) {
+            $env:VPXCAPTURE_GAMESTART = [string]($gs + $BatGameDelay)
+            Write-BatchLog ("  Start file: game start {0} s after the VR start instead of {1} s (StartFileGameDelay = {2})" -f ($gs + $BatGameDelay), $gs, $BatGameDelay)
+        } else {
+            $dl = if ($Delay -gt 0) { $Delay } else { Get-RuntimeSeconds 'Capture' 'Delay' 20 }
+            $env:VPXCAPTURE_DELAY = [string]($dl + $BatGameDelay)
+            Write-BatchLog ("  Start file: picture {0} s after the VR start instead of {1} s (StartFileGameDelay = {2})" -f ($dl + $BatGameDelay), $dl, $BatGameDelay)
+        }
+    }
+    if ($job.Bat) {
+        # Start file: it starts its own VPX (e.g. after booting an emulator). It inherits the environment
+        # (virtual headset, capture settings), the VPX it starts is found as a new process and watched.
+        $before = @{}; foreach ($x in @(Get-VpxProcesses)) { $before[$x.Id] = $true }
+        Write-BatchLog ("  Start file: {0} (VPX program and options come from the start file)" -f $job.Bat)
+        $sp = @{ FilePath = (Join-Path $env:SystemRoot 'System32\cmd.exe'); ArgumentList = ('/d /c ""{0}""' -f $job.Bat); WorkingDirectory = $t.DirectoryName; PassThru = $true }
+        if ($env:OS -eq 'Windows_NT') { $sp.WindowStyle = 'Hidden' }   # hidden: the start file opens no window
+        $batProc = Start-Process @sp
+        $null = $batProc.Handle
+        $p = $null
+        $waitStart = Get-Date
+        while (-not $p) {
+            $p = @(Get-VpxProcesses | Where-Object { -not $before.ContainsKey($_.Id) }) | Select-Object -First 1
+            if ($p) { break }
+            if ($batProc.HasExited) { break }
+            if (((Get-Date) - $waitStart).TotalSeconds -ge $BatVpxWait) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        $waited = [int]((Get-Date) - $waitStart).TotalSeconds
+        if (-not $p) {
+            if ($batProc.HasExited) {
+                $status = "start-file-ended (no VPX, exit $($batProc.ExitCode))"
+                Write-BatchLog "  The start file ended after $waited s without starting VPX (exit code $($batProc.ExitCode))"
+                Write-Warning "  -> $status"
+                $failed++; $batProblems += [pscustomobject]@{ Table = $t.Name; Reason = 'start file ended without VPX' }
+                ('{0};{1};{2};{3:N0}' -f (Get-Date -Format s), $t.Name, $status, $sw.Elapsed.TotalSeconds) | Out-File -FilePath $logCsv -Append -Encoding utf8
+                if ($Tune) { throw "The start file ended without starting VPX: $($job.Bat)" }
+                continue
+            }
+            $script:stopReason = "No VPX $BatVpxWait s after starting $($job.Bat). The start file is still running and is not ended by the tool; the batch stops so that no second emulator starts."
+            Write-BatchLog "  STOP: $($script:stopReason)"
+            ('{0};{1};{2};{3:N0}' -f (Get-Date -Format s), $t.Name, 'start-file-no-vpx', $sw.Elapsed.TotalSeconds) | Out-File -FilePath $logCsv -Append -Encoding utf8
+            $failed++; $batProblems += [pscustomobject]@{ Table = $t.Name; Reason = "no VPX after $BatVpxWait s" }
+            break
+        }
+        $null = $p.Handle
+        $pPath = ''; try { $pPath = $p.Path } catch {}
+        Write-BatchLog ("  VPX found after {0} s: {1} (process {2}, {3})" -f $waited, $p.ProcessName, $p.Id, $pPath)
+        if ($pPath -and $v.Exe -and $pPath -ne $v.Exe) {
+            Write-BatchLog ("  Note: this is not the program of variant {0} ({1}); fixed VR values and key method are those of the variant" -f $v.Letter, $v.Exe)
+        }
+    } else {
+        $p = Start-Process -FilePath $v.Exe -ArgumentList $vpxArgs -WorkingDirectory (Split-Path -Parent $v.Exe) -PassThru -RedirectStandardOutput $vpxOut -RedirectStandardError $vpxErr
+        $null = $p.Handle  # needed so ExitCode is available later (PowerShell 5.1)
+    }
 
     if ($Tune) {
         Write-Host "Tune mode: VPX is running. Edit $runtimeIni and save it;"
         Write-Host "the picture $out is rewritten every few seconds. Close VPX to finish."
         $result = Wait-Vpx $p 0
         Write-BatchLog "  Tune mode ended: $result"
+        if ($batProc) { [void](Wait-StartFile $batProc) }
         Close-Helpers 3 'Still running after VPX'
         Show-Diagnostics $p $sw
         break
@@ -716,6 +813,11 @@ foreach ($job in $jobs) {
     $result = Wait-Vpx $p $Timeout
     if ($result -eq 'timeout') { $status = 'timeout' }
     if ($result -eq 'script-error') { $status = 'script-error' }
+    if ($batProc -and -not (Wait-StartFile $batProc)) {
+        $script:stopReason = "The start file $($job.Bat) did not end within $BatEndWait s after VPX. It is not ended by the tool; the batch stops so that no second emulator starts."
+        Write-BatchLog "  STOP: $($script:stopReason)"
+        $batProblems += [pscustomobject]@{ Table = $t.Name; Reason = "start file still running $BatEndWait s after VPX" }
+    }
     Close-Helpers 3 'Still running after VPX'
     if ($status -eq 'ok' -and -not (Test-Path -LiteralPath $out)) {
         $code = $null; try { $code = $p.ExitCode } catch {}
@@ -724,6 +826,7 @@ foreach ($job in $jobs) {
     Write-BatchLog "  Result: $status ($([int]$sw.Elapsed.TotalSeconds) s)"
     if ($status -eq 'ok') { $ok++ } else { $failed++; Write-Warning "  -> $status"; Show-Diagnostics $p $sw }
     ('{0};{1};{2};{3:N0}' -f (Get-Date -Format s), $t.Name, $status, $sw.Elapsed.TotalSeconds) | Out-File -FilePath $logCsv -Append -Encoding utf8
+    if ($script:stopReason) { break }
 }
 
 } finally {
@@ -745,6 +848,16 @@ if ($csvInvalid.Count -gt 0 -or $csvMissing.Count -gt 0) {
     $msg = "Table list: {0} line(s) with a Filename that is not allowed, {1} line(s) without a .vpx at that place (details in capture-batch.log)." -f $csvInvalid.Count, $csvMissing.Count
     Write-Host $msg -ForegroundColor DarkYellow
     Write-BatchLog "    $msg"
+}
+if ($batProblems.Count -gt 0) {
+    $msg = "Start files: {0} problem(s) - {1}" -f $batProblems.Count, (($batProblems | ForEach-Object { '{0} ({1})' -f $_.Table, $_.Reason }) -join '; ')
+    Write-Host $msg -ForegroundColor Yellow
+    Write-BatchLog "    $msg"
+}
+if ($script:stopReason) {
+    Write-Host ''
+    Write-Host ("BATCH STOPPED: {0}" -f $script:stopReason) -ForegroundColor Red
+    Write-BatchLog ("    BATCH STOPPED: {0}" -f $script:stopReason)
 }
 if ($notInList -gt 0) {
     $msg = "{0} table(s) are not in the table list and used variant A." -f $notInList

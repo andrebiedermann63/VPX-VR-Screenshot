@@ -1,24 +1,30 @@
-<!-- VPX-VR-Screenshot 24 -->
+<!-- VPX-VR-Screenshot 28 -->
 ## English
 
-**New: one folder per table (VPX 10.9).** VPX 10.9 can keep every table in its own folder. VPX VR Screenshot now supports this structure, also mixed with the old one.
+**New: start files (.bat), e.g. for Stern SPIKE 2 tables.** If `<table>.bat` lies beside `<table>.vpx` (same name, same folder, e.g. made by Spike2Vpx), the batch starts the .bat instead of VPX, so the emulator runs and the picture shows the table as you play it.
 
-- **Table list with folders:** the column `Filename` of the table list (e.g. the `tables.csv` of the VPX VR Launcher) may contain one folder: `Checkpoint (Data East 1991)\Checkpoint (Data East 1991)2.1.vpx`. `/` works too. It is always relative to the tables folder. The old form `Table.vpx` keeps working.
-- **Pictures:** named after the table file only, without folder and `.vpx` (e.g. `Checkpoint (Data East 1991)2.1.png`), in the pictures folder as before. Display, order and logs use the same name.
-- **Renamed folder:** if the table list still has the old folder name, the table is found by its file name (when that name is in the list only once); the log says so.
-- **Safe:** lines with an absolute path, `..` or more than one folder level are ignored and logged; lines whose `.vpx` is missing are listed in `capture-batch.log`. Nothing stops the batch. The same table name in two folders gives a warning (only one picture).
-- **Clean batch window:** newer VPX 10.9 builds wrote their own log (warnings, many empty lines) into the batch window. This output now goes to `vpx-output.log` and `vpx-errors.log` in the log folder.
+- The .bat is started hidden in the table's folder and starts its own VPX; the batch finds this VPX, captures it and then waits until the .bat has cleaned up (emulator stopped) before the next table starts.
+- The .bat is never ended by the tool. If no VPX appears or the .bat does not end, the batch stops with a clear message, so no second emulator can start.
+- Coins and game start come later for these tables, because the emulated game is not ready when VPX opens (SPIKE 2: *Updating node board runtime*). Default 60 s, tested with The Munsters.
+- The three waiting times are in Setup, tab **Batch**, section *Start files (.bat)*. The log shows `Start file:` and `VPX found after … s`.
+
+**Also new**
+- **Pictures beside the table** is the default for new installations, also for tables in their own folder (VPX 10.9). Existing settings stay as they are.
+- In the table list, `Filename` without `.vpx` works too (`.vpx` is added for the path; the list is not changed).
 
 **Update:** unzip over your old folder. `Capture-Settings.ini` and `runtime\vpxcapture.ini` in the zip are the default settings: keep a copy of yours and put them back, or do not copy these two files.
 
 ## Deutsch
 
-**Neu: ein Ordner pro Tisch (VPX 10.9).** VPX 10.9 kann jeden Tisch in einem eigenen Ordner ablegen. VPX VR Screenshot unterstützt diese Ordnerstruktur jetzt, auch gemischt mit der alten.
+**Neu: Start-Dateien (.bat), z. B. für Stern-SPIKE-2-Tische.** Liegt neben `<Tisch>.vpx` eine `<Tisch>.bat` (gleicher Name, gleicher Ordner, z. B. von Spike2Vpx), startet der Batch die .bat statt VPX. So läuft der Emulator, und das Bild zeigt den Tisch so, wie du ihn spielst.
 
-- **Tischliste mit Ordnern:** Die Spalte `Filename` der Tischliste (z. B. die `tables.csv` des VPX VR Launchers) darf einen Ordner enthalten: `Checkpoint (Data East 1991)\Checkpoint (Data East 1991)2.1.vpx`. `/` geht auch. Der Pfad ist immer relativ zum Tischordner. Die alte Form `Tisch.vpx` funktioniert weiter.
-- **Bilder:** heissen nur wie die Tischdatei, ohne Ordner und ohne `.vpx` (z. B. `Checkpoint (Data East 1991)2.1.png`), und liegen wie bisher im Bildordner. Anzeige, Reihenfolge und Logs nutzen denselben Namen.
-- **Umbenannter Ordner:** Steht in der Tischliste noch der alte Ordnername, wird der Tisch über seinen Dateinamen gefunden (wenn der Name nur einmal in der Liste steht); das Log vermerkt das.
-- **Sicher:** Zeilen mit absolutem Pfad, `..` oder mehr als einer Ordnerebene werden ignoriert und im Log genannt; Zeilen ohne vorhandene `.vpx` stehen in `capture-batch.log`. Der Batch läuft immer weiter. Gleicher Tischname in zwei Ordnern gibt eine Warnung (nur ein Bild).
-- **Sauberes Batch-Fenster:** Neuere Versionen von VPX 10.9 schrieben ihr eigenes Log (Warnungen, viele Leerzeilen) ins Batch-Fenster. Diese Ausgaben landen jetzt in `vpx-output.log` und `vpx-errors.log` im Log-Ordner.
+- Die .bat wird versteckt im Tischordner gestartet und startet ihr eigenes VPX; der Batch findet dieses VPX, nimmt es auf und wartet danach, bis die .bat aufgeräumt hat (Emulator beendet), bevor der nächste Tisch startet.
+- Die .bat wird nie vom Tool beendet. Erscheint kein VPX oder endet die .bat nicht, hält der Batch mit einer klaren Meldung an, damit kein zweiter Emulator startet.
+- Münzen und Spielstart kommen bei diesen Tischen später, weil das emulierte Spiel beim Öffnen von VPX noch nicht bereit ist (SPIKE 2: *Updating node board runtime*). Vorgabe 60 s, getestet mit The Munsters.
+- Die drei Wartezeiten stehen im Setup, Registerkarte **Batch**, Abschnitt *Start-Dateien (.bat)*. Im Log stehen `Start file:` und `VPX found after … s`.
+
+**Ausserdem neu**
+- **Bilder beim Tisch** ist bei neuen Installationen die Vorgabe, auch für Tische im eigenen Ordner (VPX 10.9). Bestehende Einstellungen bleiben, wie sie sind.
+- In der Tischliste geht `Filename` auch ohne `.vpx` (`.vpx` wird für den Pfad ergänzt; die Liste wird nicht geändert).
 
 **Update:** Über den alten Ordner entpacken. `Capture-Settings.ini` und `runtime\vpxcapture.ini` in der Zip sind die Standard-Einstellungen: Deine vorher sichern und zurückkopieren, oder diese zwei Dateien nicht kopieren.

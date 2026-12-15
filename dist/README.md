@@ -1,6 +1,6 @@
 # VPX VR Screenshot
 
-**Version 24** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
+**Version 28** · https://github.com/andrebiedermann63/VPX-VR-Screenshot
 
 Automatically creates one picture per Visual Pinball X table, as it looks in VR: room, cabinet, playfield and backglass. Every picture is taken from the same camera position, in portrait format (2:3 or 9:16). A real VR headset is **not** needed.
 
@@ -47,7 +47,7 @@ Each step shows a green check mark when it is done. All changes are saved immedi
 | **Capture** | Picture size and format, supersampling, timing, the key sequence that starts a game. |
 | **Video** | Picture or video, length, camera swing, size, bitrate. |
 | **VPX** | VPX programs (variants A-D), table list, *Only tables of variant* (see *Several VPX versions*). |
-| **Batch** | Tables and pictures folders, file name filter, timeout, deleting old pictures, language, *Capture all tables*. |
+| **Batch** | Tables and pictures folders, file name filter, timeout, deleting old pictures, start files (.bat), language, *Capture all tables*. |
 
 ### Aligning the table
 
@@ -134,6 +134,8 @@ The tool also works with VPX **10.8** (`VPinballX_GL64.exe`). VPX 10.8 speaks Op
 **Helper programs:** some tables start programs such as PinUP Player/Display or the B2S server, which sometimes stay open after VPX. After each table the batch waits up to 3 s and then ends the ones still running (Batch tab, *Close after each table*; default `B2SBackglassServerEXE, PinUpDisplay, PinUpPlayer`). Programs that were already running when the batch started (e.g. a frontend) are left alone; everything else is also ended before the next table and once more 5 s after the last one (some tables start PinUP only after VPX has closed). Names match as prefixes: `PinUpDisplay` also covers `PinUpDisplayX.exe` and `PinUpDisplayX2.exe`, `PinUpPlayer` also `PinUpPlayer160y.exe`. Do not start the tool as administrator: an elevated VPX ignores the virtual headset (OpenComposite then reports `XR_ERROR_FORM_FACTOR_UNAVAILABLE`); the batch refuses to run elevated. If a program cannot be ended (it runs as administrator), `capture-batch.log` says so: then remove "Run as administrator" from that program. This is logged in `capture-batch.log`. Leftovers of an interrupted earlier run are ended once when the batch starts (PinUP programs are left alone while PinUP Popper / `PinUpMenu` is running).
 
 **Script errors:** if a table shows a script error dialog (`Script Runtime Error`, a `VBScript` message box), the table is skipped after 10 s instead of waiting for the timeout. It is marked `script-error` in `capture-log.csv`. Setting `[Optionen] ErrorDialogWait = 10` (seconds, 0 = off).
+
+**Start files (.bat):** if `<table>.bat` lies beside `<table>.vpx` (same name, same folder, e.g. made by Spike2Vpx for Stern SPIKE 2 tables), the batch starts the .bat instead of VPX, hidden, in the table's folder. The .bat starts its own VPX (often after booting an emulator); the batch waits for this new VPX (up to `StartFileVpxWait` = 180 s), watches it like its own and, after the picture, waits until the .bat has cleaned up (up to `StartFileEndWait` = 120 s). The .bat is never ended by the tool; if a time runs out, the batch stops with a message so that no second emulator starts. The timing of the picture counts from the VR start in VPX, so the emulator boot time does not matter; coins and game start come `StartFileGameDelay` = 60 s later than for other tables, because the emulated game is often not ready yet when VPX opens (SPIKE 2: *Updating node board runtime* for about 20 s). The three times are set in Setup, tab **Batch**, section *Start files (.bat)*. Fixed VR values and key method come from the table's variant. The log shows `Start file:` and `VPX found after … s`. Tested with The Munsters (Stern SPIKE 2, Spike2Vpx).
 
 **Safety net:** the batch watches the windows of the VPX process it started. If the table window (`Visual Pinball Player`) has disappeared for 3 s but VPX is still running (back in the editor), VPX is closed (after 8 s forcibly), so one table can never block the next. Everything is logged in `capture-batch.log` (start options, window title changes, whether VPX ended by itself or was closed); `vpxcapture-runtime.log` also logs which window had the focus.
 

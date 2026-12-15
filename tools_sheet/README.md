@@ -10,3 +10,4 @@
 - The version number comes from `dist/VERSION.txt`.
 - All texts are in the dictionaries `DE` and `EN` in the script; the pictures are in `images/`.
 - An `.html` copy of each sheet is written next to the PDF, for checking in a browser.
+- The published PDFs are in `docs/` (linked from the main README). For a new version: run `python make_sheets.py`, check the PDFs in `out/` and copy them to `docs/` (the HTML copies are not needed there).

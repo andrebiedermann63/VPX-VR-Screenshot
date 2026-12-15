@@ -2,6 +2,13 @@
 
 Versions are whole numbers; Git tags are `v<number>`.
 
+## 28 – Start files (.bat) and pictures beside the table (2026-12)
+
+(25-27 were test versions only.)
+
+- **Start files:** if `<table>.bat` lies beside `<table>.vpx` (e.g. made by Spike2Vpx for Stern SPIKE 2 tables), the batch starts the .bat instead of VPX, hidden, in the table's folder. It inherits the virtual headset and the capture settings; its own VPX program and options are used. The new VPX is found as a new process (`VPinball*` or a variant's program) and watched like a VPX started by the tool. After VPX ended the batch waits until the .bat has cleaned up (up to `StartFileEndWait` = 120 s). The .bat is never ended by the tool: if no VPX appears within `StartFileVpxWait` = 180 s or the .bat does not end, the batch stops with a clear message, so no second emulator can start. Fixed VR values and key method come from the table's variant. Coins and game start come `StartFileGameDelay` = 60 s later than for other tables, because the emulator is not ready when VPX opens (SPIKE 2 shows *Updating node board runtime* for about 20 s). Tested with The Munsters (Stern SPIKE 2, Spike2Vpx). The three waiting times are set in Setup, tab **Batch**, section *Start files (.bat)*.
+- **Pictures beside the table** is the new default for new installations (`PicturesInTablesFolder = 1`), also for tables in their own folder. Existing settings stay as they are.
+- `Filename` in the table list without `.vpx`: `.vpx` is added for the path (the list itself is not changed).
 ## 24 – One folder per table (2026-12)
 
 (23 was a test version only.)

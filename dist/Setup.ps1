@@ -617,6 +617,16 @@ Add-NumField $tabBat ([ref]$y) (T 'BatTimeout') 'settings' 'Optionen' 'Timeout' 
 Add-CheckField $tabBat ([ref]$y) (T 'BatDeleteOrphans') 'settings' 'Optionen' 'DeleteOrphans' '1' | Out-Null
 $script:helperDefault = 'B2SBackglassServerEXE, PinUpDisplay, PinUpPlayer'
 Add-RowText $tabBat ([ref]$y) (T 'BatCloseAfter') 'Optionen' 'CloseAfterTable' $script:helperDefault (T 'BatCloseAfterTip') | Out-Null
+# Start files (<table>.bat beside <table>.vpx): started instead of VPX, never ended by the tool
+Add-Header $tabBat ([ref]$y) (T 'HdrStartFiles')
+$sfHint = New-Label $tabBat (T 'StartFilesHint') 10 ($y - 2) 440 $false
+$sfHint.Size = New-Object Drawing.Size(440, 58)
+$sfHint.ForeColor = [Drawing.Color]::DimGray
+$sfHint.Font = New-Object Drawing.Font('Segoe UI', 8.5)
+$y += 58
+Add-NumField $tabBat ([ref]$y) (T 'BatStartGameDelay') 'settings' 'Optionen' 'StartFileGameDelay' 0 300 5 0 60 | Out-Null
+Add-NumField $tabBat ([ref]$y) (T 'BatStartVpxWait') 'settings' 'Optionen' 'StartFileVpxWait' 30 900 10 0 180 | Out-Null
+Add-NumField $tabBat ([ref]$y) (T 'BatStartEndWait') 'settings' 'Optionen' 'StartFileEndWait' 10 900 10 0 120 | Out-Null
 function Update-PicsInTables {
     $on = $chkPicsInTables.Checked
     $controls['Pfade.OutDir'].Enabled = -not $on
