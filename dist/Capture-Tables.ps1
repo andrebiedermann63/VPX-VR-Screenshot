@@ -416,6 +416,23 @@ function Set-VrReference($v) {
     Write-BatchLog ("    VR table height/size fixed for variant {0} ({1}): {2}" -f $v.Letter, $v.Ini, $refText)
 }
 
+# The virtual headset supports Direct3D 11 only. VPX 10.9 asks the OpenXR runtime for Direct3D 12 when
+# [Player] GfxBackend = Direct3D12 (src/renderer/VRDevice.cpp) and then fails with 'OpenXR initialization failed'.
+# For the capture the backend is set to Direct3D11 in the settings file that is restored afterwards.
+$script:gfxDone = @{}
+function Set-CaptureGfxBackend($v) {
+    if (-not ('VpxCfgIni' -as [type]) -or $v.Kind -ne '10.9') { return }
+    $ini = if ($UseCaptureIni) { $CaptureIni } else { $v.Ini }
+    if (-not $ini -or $script:gfxDone.ContainsKey($ini.ToLowerInvariant())) { return }
+    $script:gfxDone[$ini.ToLowerInvariant()] = $true
+    if (-not $UseCaptureIni -and @($userIniBackups | Where-Object { $_.Ini -ieq $ini }).Count -eq 0) { return }   # only files restored afterwards
+    $gb = [VpxCfgIni]::Get('Player', 'GfxBackend', $ini)
+    if ($gb -ine 'Direct3D12') { return }
+    [VpxCfgIni]::Set('Player', 'GfxBackend', 'Direct3D11', $ini)
+    Write-Info ("Graphics backend for variant {0}: Direct3D11 instead of {1} during the capture (the virtual headset supports Direct3D 11 only)" -f $v.Letter, $gb)
+    Write-BatchLog ("    Graphics backend for variant {0} ({1}): Player.GfxBackend Direct3D11 instead of {2} during the capture" -f $v.Letter, $ini, $gb)
+}
+
 function Restore-UserIni {
     foreach ($b in $userIniBackups) {
         if (Test-Path -LiteralPath $b.Bak) { Copy-Item -LiteralPath $b.Bak -Destination $b.Ini -Force; Remove-Item -LiteralPath $b.Bak -Force }
@@ -708,6 +725,7 @@ foreach ($job in $jobs) {
     Write-Info ("[{0}/{1}] {2}   [VPX {3}]{4}" -f $n, $jobs.Count, $t.Name, (Get-VariantName $v), $(if ($job.Bat) { '   [start file]' } else { '' }))
     $script:cur = $v
     Set-VrReference $v
+    Set-CaptureGfxBackend $v
     $env:VPXCAPTURE_KEYMETHOD = Get-VpxKindKeyMethod $v.Kind
     # Environment of this VPX type (e.g. 10.9: window messages instead of raw keyboard input); others are removed again
     $kindEnv = Get-VpxKindEnv $v.Kind

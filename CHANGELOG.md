@@ -2,6 +2,9 @@
 
 Versions are whole numbers; Git tags are `v<number>`.
 
+## 29 – VPX 10.9 with Direct3D 12 (2026-12)
+
+- **Fix:** with the graphics backend *Direct3D12* (VPX 10.9, e.g. release candidate 3) VPX asks the OpenXR runtime for Direct3D 12 and stopped with *VR mode activated but OpenXR initialization failed* for every table. The virtual headset supports Direct3D 11 only, so the batch sets `[Player] GfxBackend = Direct3D11` in the variant's settings file during the capture and restores the user's value afterwards, like the other temporary settings. Logged as *Graphics backend for variant …*.
 ## 28 – Start files (.bat) and pictures beside the table (2026-12)
 
 (25-27 were test versions only.)
